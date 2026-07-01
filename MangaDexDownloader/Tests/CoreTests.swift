@@ -216,6 +216,58 @@ struct ContentRatingTests {
     }
 }
 
+@Suite("Settings store")
+struct SettingsStoreTests {
+    @MainActor
+    private func makeStore() -> (SettingsStore, String, UserDefaults) {
+        let suiteName = "test.settings.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suiteName)!
+        return (SettingsStore(defaults: defaults), suiteName, defaults)
+    }
+
+    @MainActor
+    @Test func resetRestoresAllDefaults() {
+        let (store, suiteName, defaults) = makeStore()
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+
+        store.maxConcurrentDownloads = 12
+        store.delayMs = 1000
+        store.destination = "/tmp/custom"
+        store.overwritePolicy = .overwrite
+        store.outputCbz = true
+        store.outputFolder = false
+        store.dataSaver = true
+        store.showNSFW = true
+
+        store.resetToDefaults()
+
+        #expect(store.maxConcurrentDownloads == 4)
+        #expect(store.delayMs == 300)
+        #expect(store.destination == SettingsStore.defaultDestination())
+        #expect(store.overwritePolicy == .skip)
+        #expect(store.outputCbz == false)
+        #expect(store.outputFolder == true)
+        #expect(store.dataSaver == false)
+        #expect(store.showNSFW == false)
+    }
+
+    @MainActor
+    @Test func clampsConcurrencyToUpperBound() {
+        let (store, suiteName, defaults) = makeStore()
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+        store.maxConcurrentDownloads = 999
+        #expect(store.maxConcurrentDownloads == 20)
+    }
+
+    @MainActor
+    @Test func defaultOutputIsImageFolderOnly() {
+        let (store, suiteName, defaults) = makeStore()
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+        #expect(store.outputFolder == true)
+        #expect(store.outputCbz == false)
+    }
+}
+
 @Suite("Rate limiter")
 struct RateLimiterTests {
     @Test func throttlesBeyondRate() async {

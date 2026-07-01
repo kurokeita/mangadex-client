@@ -3,51 +3,89 @@ import SwiftUI
 struct SettingsView: View {
     @Environment(AppModel.self) private var model
     @State private var showingImporter = false
+    @State private var confirmingReset = false
 
     var body: some View {
         @Bindable var settings = model.settings
-        Form {
-            Section("Downloads") {
-                LabeledContent("Save to") {
-                    HStack {
-                        Text(settings.destination)
-                            .lineLimit(1)
-                            .truncationMode(.middle)
-                            .foregroundStyle(.secondary)
+        ScrollView {
+            VStack(spacing: 24) {
+                SettingsIsland(title: "Downloads") {
+                    SettingRow("Save to", detail: settings.destination) {
                         Button("Browse") { showingImporter = true }
                     }
+                    Divider()
+                    SettingRow("Max concurrent downloads") {
+                        StepperField(
+                            value: $settings.maxConcurrentDownloads,
+                            range: SettingsStore.concurrencyRange
+                        )
+                    }
+                    Divider()
+                    SettingRow("Delay between pages") {
+                        StepperField(
+                            value: $settings.delayMs,
+                            range: SettingsStore.delayRange,
+                            step: 50,
+                            unit: "ms"
+                        )
+                    }
+                    Divider()
+                    SettingRow("On conflict") {
+                        Picker("On conflict", selection: $settings.overwritePolicy) {
+                            Text("Skip").tag(OverwritePolicy.skip)
+                            Text("Overwrite").tag(OverwritePolicy.overwrite)
+                            Text("Rename").tag(OverwritePolicy.rename)
+                        }
+                        .pickerStyle(.segmented)
+                        .labelsHidden()
+                        .fixedSize()
+                    }
                 }
-                Stepper(
-                    "Max concurrent downloads: \(settings.maxConcurrentDownloads)",
-                    value: $settings.maxConcurrentDownloads,
-                    in: SettingsStore.concurrencyRange
-                )
-                Stepper(
-                    "Delay between pages: \(settings.delayMs) ms",
-                    value: $settings.delayMs,
-                    in: SettingsStore.delayRange,
-                    step: 50
-                )
-                Picker("On conflict", selection: $settings.overwritePolicy) {
-                    Text("Skip").tag(OverwritePolicy.skip)
-                    Text("Overwrite").tag(OverwritePolicy.overwrite)
-                    Text("Rename").tag(OverwritePolicy.rename)
+
+                SettingsIsland(title: "Output") {
+                    SettingRow("CBZ archive") {
+                        Toggle("", isOn: $settings.outputCbz).labelsHidden()
+                    }
+                    Divider()
+                    SettingRow("Image folder") {
+                        Toggle("", isOn: $settings.outputFolder).labelsHidden()
+                    }
+                    Divider()
+                    SettingRow("Data saver (smaller images)") {
+                        Toggle("", isOn: $settings.dataSaver).labelsHidden()
+                    }
                 }
-                .pickerStyle(.segmented)
-            }
 
-            Section("Output") {
-                Toggle("CBZ archive", isOn: $settings.outputCbz)
-                Toggle("Image folder", isOn: $settings.outputFolder)
-                Toggle("Data saver (smaller images)", isOn: $settings.dataSaver)
-            }
+                SettingsIsland(title: "Content") {
+                    SettingRow("Show NSFW content in search") {
+                        Toggle("", isOn: $settings.showNSFW).labelsHidden()
+                    }
+                }
 
-            Section("Content") {
-                Toggle("Show NSFW content in search", isOn: $settings.showNSFW)
+                Button {
+                    confirmingReset = true
+                } label: {
+                    HStack(spacing: 12) {
+                        Image(systemName: "arrow.counterclockwise")
+                            .font(.system(size: 13, weight: .semibold))
+                            .foregroundStyle(.red)
+                            .frame(width: 28, height: 28)
+                            .background(Color.red.opacity(0.12), in: Circle())
+                        Text("Reset to Default").foregroundStyle(.red)
+                        Spacer()
+                    }
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .padding(20)
+                .glassCard(in: RoundedRectangle(cornerRadius: 16))
             }
+            .frame(maxWidth: 800)
+            .padding(32)
+            .frame(maxWidth: .infinity)
         }
+        .toggleStyle(.switch)
         .onChange(of: settings.showNSFW) { model.browse.refreshForFilterChange() }
-        .formStyle(.grouped)
         .navigationTitle("Settings")
         .fileImporter(
             isPresented: $showingImporter,
@@ -57,6 +95,58 @@ struct SettingsView: View {
                 settings.destination = url.path
             }
         }
+        .confirmationDialog(
+            "Reset all settings to their defaults?",
+            isPresented: $confirmingReset,
+            titleVisibility: .visible
+        ) {
+            Button("Reset to Default", role: .destructive) { settings.resetToDefaults() }
+            Button("Cancel", role: .cancel) {}
+        }
+    }
+}
+
+private struct SettingsIsland<Content: View>: View {
+    let title: String
+    @ViewBuilder var content: Content
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            Text(title).font(.headline)
+            content
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(20)
+        .glassCard(in: RoundedRectangle(cornerRadius: 16))
+    }
+}
+
+private struct SettingRow<Control: View>: View {
+    let title: String
+    var detail: String?
+    @ViewBuilder var control: Control
+
+    init(_ title: String, detail: String? = nil, @ViewBuilder control: () -> Control) {
+        self.title = title
+        self.detail = detail
+        self.control = control()
+    }
+
+    var body: some View {
+        HStack {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title)
+                if let detail {
+                    Text(detail)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                }
+            }
+            Spacer(minLength: 12)
+            control
+        }
     }
 }
 
@@ -64,6 +154,6 @@ struct SettingsView: View {
 #Preview {
     SettingsView()
         .environment(AppModel())
-        .frame(width: 700, height: 500)
+        .frame(width: 700, height: 640)
 }
 #endif

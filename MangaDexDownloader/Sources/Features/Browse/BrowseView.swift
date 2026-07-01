@@ -1,6 +1,6 @@
 import SwiftUI
 
-struct SearchView: View {
+struct BrowseView: View {
     @Environment(AppModel.self) private var model
     @State private var path: [String] = []
 
@@ -292,7 +292,7 @@ struct CoverImage: View {
 
 #if DEBUG
 #Preview {
-    SearchView()
+    BrowseView()
         .environment(AppModel())
         .frame(width: 900, height: 600)
 }

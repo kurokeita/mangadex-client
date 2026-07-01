@@ -1,7 +1,7 @@
 import SwiftUI
 
 struct RootView: View {
-    @State private var selection: SidebarSection? = .search
+    @State private var selection: SidebarSection? = .browse
 
     var body: some View {
         NavigationSplitView {
@@ -17,8 +17,8 @@ struct RootView: View {
 
     @ViewBuilder
     private var detail: some View {
-        switch selection ?? .search {
-        case .search: SearchView()
+        switch selection ?? .browse {
+        case .browse: BrowseView()
         case .queue: QueueView()
         case .library: LibraryView()
         case .settings: SettingsView()

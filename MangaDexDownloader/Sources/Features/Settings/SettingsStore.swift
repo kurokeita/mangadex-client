@@ -4,8 +4,19 @@ import Observation
 @MainActor
 @Observable
 final class SettingsStore {
-    static let concurrencyRange = 1...16
+    static let concurrencyRange = 1...20
     static let delayRange = 0...5000
+
+    enum Defaults {
+        static let maxConcurrentDownloads = 4
+        static let delayMs = 300
+        static let overwritePolicy = OverwritePolicy.skip
+        static let outputCbz = false
+        static let outputFolder = true
+        static let dataSaver = false
+        static let showNSFW = false
+        static var destination: String { SettingsStore.defaultDestination() }
+    }
 
     private enum Keys {
         static let threads = "maxConcurrentDownloads"
@@ -22,7 +33,7 @@ final class SettingsStore {
 
     var maxConcurrentDownloads: Int {
         didSet {
-            let clamped = min(max(maxConcurrentDownloads, 1), 16)
+            let clamped = min(max(maxConcurrentDownloads, Self.concurrencyRange.lowerBound), Self.concurrencyRange.upperBound)
             if clamped != maxConcurrentDownloads { maxConcurrentDownloads = clamped; return }
             defaults.set(maxConcurrentDownloads, forKey: Keys.threads)
         }
@@ -30,7 +41,7 @@ final class SettingsStore {
 
     var delayMs: Int {
         didSet {
-            let clamped = min(max(delayMs, 0), 5000)
+            let clamped = min(max(delayMs, Self.delayRange.lowerBound), Self.delayRange.upperBound)
             if clamped != delayMs { delayMs = clamped; return }
             defaults.set(delayMs, forKey: Keys.delay)
         }
@@ -65,17 +76,28 @@ final class SettingsStore {
 
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
-        let storedThreads = defaults.object(forKey: Keys.threads) as? Int ?? 4
-        maxConcurrentDownloads = min(max(storedThreads, 1), 16)
-        let storedDelay = defaults.object(forKey: Keys.delay) as? Int ?? 300
-        delayMs = min(max(storedDelay, 0), 5000)
-        destination = defaults.string(forKey: Keys.destination) ?? Self.defaultDestination()
-        let storedPolicy = defaults.string(forKey: Keys.overwrite) ?? OverwritePolicy.skip.rawValue
-        overwritePolicy = OverwritePolicy(rawValue: storedPolicy) ?? .skip
-        outputCbz = defaults.object(forKey: Keys.cbz) as? Bool ?? true
-        outputFolder = defaults.object(forKey: Keys.folder) as? Bool ?? false
-        dataSaver = defaults.object(forKey: Keys.dataSaver) as? Bool ?? false
-        showNSFW = defaults.object(forKey: Keys.showNSFW) as? Bool ?? false
+        let storedThreads = defaults.object(forKey: Keys.threads) as? Int ?? Defaults.maxConcurrentDownloads
+        maxConcurrentDownloads = min(max(storedThreads, Self.concurrencyRange.lowerBound), Self.concurrencyRange.upperBound)
+        let storedDelay = defaults.object(forKey: Keys.delay) as? Int ?? Defaults.delayMs
+        delayMs = min(max(storedDelay, Self.delayRange.lowerBound), Self.delayRange.upperBound)
+        destination = defaults.string(forKey: Keys.destination) ?? Defaults.destination
+        let storedPolicy = defaults.string(forKey: Keys.overwrite) ?? Defaults.overwritePolicy.rawValue
+        overwritePolicy = OverwritePolicy(rawValue: storedPolicy) ?? Defaults.overwritePolicy
+        outputCbz = defaults.object(forKey: Keys.cbz) as? Bool ?? Defaults.outputCbz
+        outputFolder = defaults.object(forKey: Keys.folder) as? Bool ?? Defaults.outputFolder
+        dataSaver = defaults.object(forKey: Keys.dataSaver) as? Bool ?? Defaults.dataSaver
+        showNSFW = defaults.object(forKey: Keys.showNSFW) as? Bool ?? Defaults.showNSFW
+    }
+
+    func resetToDefaults() {
+        maxConcurrentDownloads = Defaults.maxConcurrentDownloads
+        delayMs = Defaults.delayMs
+        destination = Defaults.destination
+        overwritePolicy = Defaults.overwritePolicy
+        outputCbz = Defaults.outputCbz
+        outputFolder = Defaults.outputFolder
+        dataSaver = Defaults.dataSaver
+        showNSFW = Defaults.showNSFW
     }
 
     var downloadOptions: DownloadOptions {
@@ -90,7 +112,7 @@ final class SettingsStore {
         )
     }
 
-    static func defaultDestination() -> String {
+    nonisolated static func defaultDestination() -> String {
         let fileManager = FileManager.default
         if let downloads = try? fileManager.url(
             for: .downloadsDirectory,

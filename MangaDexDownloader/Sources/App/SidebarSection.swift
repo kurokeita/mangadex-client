@@ -1,7 +1,7 @@
 import Foundation
 
 enum SidebarSection: String, CaseIterable, Identifiable {
-    case search
+    case browse
     case queue
     case library
     case settings
@@ -10,7 +10,7 @@ enum SidebarSection: String, CaseIterable, Identifiable {
 
     var title: String {
         switch self {
-        case .search: "Browse"
+        case .browse: "Browse"
         case .queue: "Queue"
         case .library: "Library"
         case .settings: "Settings"
@@ -19,7 +19,7 @@ enum SidebarSection: String, CaseIterable, Identifiable {
 
     var systemImage: String {
         switch self {
-        case .search: "books.vertical"
+        case .browse: "books.vertical"
         case .queue: "arrow.down.circle"
         case .library: "books.vertical"
         case .settings: "gearshape"
