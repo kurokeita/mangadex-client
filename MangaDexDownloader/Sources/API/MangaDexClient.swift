@@ -1,5 +1,22 @@
 import Foundation
 
+enum MangaOrder {
+    case relevance, latestUpdated, recentlyAdded, followedCount, ratingHigh, ratingLow, titleAsc, titleDesc
+
+    var queryItems: [URLQueryItem] {
+        switch self {
+        case .relevance:     [URLQueryItem(name: "order[relevance]", value: "desc")]
+        case .latestUpdated: [URLQueryItem(name: "order[updatedAt]", value: "desc")]
+        case .recentlyAdded: [URLQueryItem(name: "order[createdAt]", value: "desc")]
+        case .followedCount: [URLQueryItem(name: "order[followedCount]", value: "desc")]
+        case .ratingHigh:    [URLQueryItem(name: "order[rating]", value: "desc")]
+        case .ratingLow:     [URLQueryItem(name: "order[rating]", value: "asc")]
+        case .titleAsc:      [URLQueryItem(name: "order[title]", value: "asc")]
+        case .titleDesc:     [URLQueryItem(name: "order[title]", value: "desc")]
+        }
+    }
+}
+
 final class MangaDexClient: Sendable {
     static let apiBase = URL(string: "https://api.mangadex.org")!
     static let uploadsBase = "https://uploads.mangadex.org"
@@ -104,24 +121,37 @@ final class MangaDexClient: Sendable {
         payload["data"] as? [[String: Any]] ?? []
     }
 
+    func browseManga(
+        order: MangaOrder,
+        title: String? = nil,
+        status: String? = nil,
+        limit: Int = 20,
+        offset: Int = 0,
+        includeNSFW: Bool = true
+    ) async throws -> [Manga] {
+        var query = [
+            URLQueryItem(name: "limit", value: String(limit)),
+            URLQueryItem(name: "offset", value: String(offset)),
+            URLQueryItem(name: "includes[]", value: "cover_art"),
+            URLQueryItem(name: "includes[]", value: "author"),
+        ]
+        if let title, !title.isEmpty { query.append(URLQueryItem(name: "title", value: title)) }
+        if let status, !status.isEmpty { query.append(URLQueryItem(name: "status[]", value: status)) }
+        query += order.queryItems
+        query += Self.contentRatings(includeNSFW: includeNSFW).map {
+            URLQueryItem(name: "contentRating[]", value: $0)
+        }
+        let payload = try await requestJSON(path: "/manga", query: query)
+        return dataArray(payload).map(EntityMapper.manga)
+    }
+
     func searchManga(
         _ title: String,
         limit: Int = 20,
         offset: Int = 0,
         includeNSFW: Bool = true
     ) async throws -> [Manga] {
-        var query = [
-            URLQueryItem(name: "title", value: title),
-            URLQueryItem(name: "limit", value: String(limit)),
-            URLQueryItem(name: "offset", value: String(offset)),
-            URLQueryItem(name: "includes[]", value: "cover_art"),
-            URLQueryItem(name: "order[relevance]", value: "desc"),
-        ]
-        query += Self.contentRatings(includeNSFW: includeNSFW).map {
-            URLQueryItem(name: "contentRating[]", value: $0)
-        }
-        let payload = try await requestJSON(path: "/manga", query: query)
-        return dataArray(payload).map(EntityMapper.manga)
+        try await browseManga(order: .relevance, title: title, limit: limit, offset: offset, includeNSFW: includeNSFW)
     }
 
     func getManga(_ mangaID: String) async throws -> Manga {

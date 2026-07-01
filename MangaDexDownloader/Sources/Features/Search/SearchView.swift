@@ -4,46 +4,60 @@ struct SearchView: View {
     @Environment(AppModel.self) private var model
     @State private var path: [String] = []
 
-    private let columns = [GridItem(.adaptive(minimum: 160), spacing: 16)]
-
     var body: some View {
         @Bindable var browse = model.browse
         NavigationStack(path: $path) {
             ScrollView {
-                if browse.results.isEmpty && !browse.searchBusy {
-                    ContentUnavailableView(
-                        "Search MangaDex",
-                        systemImage: "magnifyingglass",
-                        description: Text("Type a title and press return")
-                    )
-                    .padding(.top, 80)
-                } else {
-                    LazyVGrid(columns: columns, spacing: 16) {
-                        ForEach(browse.results) { card in
-                            Button {
-                                browse.openManga(card.id)
-                                path.append(card.id)
-                            } label: {
-                                MangaCardView(card: card)
+                content(browse)
+                    .padding(24)
+                    .animation(.smooth(duration: 0.25), value: browse.mode)
+            }
+            .navigationTitle(navigationTitle(browse))
+            .navigationSubtitle(browse.mode == .search ? "\(browse.results.count) found" : "")
+            .toolbar {
+                if browse.mode != .landing {
+                    ToolbarItem(placement: .navigation) {
+                        Button {
+                            if browse.mode == .search {
+                                browse.clearSearch()
+                            } else {
+                                browse.goToLanding()
                             }
-                            .buttonStyle(.plain)
+                        } label: {
+                            Image(systemName: "chevron.backward")
                         }
-                    }
-                    .padding()
-                    if browse.canLoadMore {
-                        Button("Load more") { browse.loadMore() }
-                            .padding(.bottom)
+                        .help("Back to Browse")
+                        .accessibilityLabel("Back to Browse")
                     }
                 }
+                ToolbarItem(placement: .primaryAction) {
+                    Button {
+                        browse.refresh()
+                    } label: {
+                        Image(systemName: "arrow.clockwise")
+                    }
+                    .help("Refresh")
+                    .accessibilityLabel("Refresh")
+                    .disabled(browse.discoveryBusy || browse.searchBusy || browse.sectionBusy)
+                }
             }
-            .navigationTitle("Search")
             .navigationDestination(for: String.self) { _ in
                 TitleDetailView()
             }
             .searchable(text: $browse.searchText, prompt: "Search titles")
             .onSubmit(of: .search) { browse.search(browse.searchText) }
+            .onChange(of: browse.searchText) { _, newValue in
+                if newValue.isEmpty, browse.mode == .search { browse.clearSearch() }
+            }
+            .task {
+                if browse.mode == .landing, browse.latest.isEmpty { browse.loadDiscovery() }
+            }
             .overlay {
-                if browse.searchBusy { ProgressView() }
+                if (browse.searchBusy && browse.results.isEmpty)
+                    || (browse.sectionBusy && browse.sectionItems.isEmpty)
+                    || (browse.discoveryBusy && browse.latest.isEmpty) {
+                    ProgressView()
+                }
             }
             .safeAreaInset(edge: .bottom) {
                 if !browse.error.isEmpty {
@@ -55,6 +69,159 @@ struct SearchView: View {
             }
         }
     }
+
+    private func navigationTitle(_ browse: BrowseModel) -> String {
+        switch browse.mode {
+        case .landing: "Browse"
+        case .search: "Search Results"
+        case let .section(kind): kind.title
+        }
+    }
+
+    @ViewBuilder
+    private func content(_ browse: BrowseModel) -> some View {
+        switch browse.mode {
+        case .landing:
+            landing(browse)
+        case .search:
+            search(browse)
+        case let .section(kind):
+            section(browse, kind: kind)
+        }
+    }
+
+    @ViewBuilder
+    private func landing(_ browse: BrowseModel) -> some View {
+        VStack(spacing: 24) {
+            DiscoverySection(kind: .latest, cards: browse.latest, onShowMore: { browse.showSection(.latest) }, onOpen: { open($0, browse) })
+            DiscoverySection(kind: .recommended, cards: browse.recommended, onShowMore: { browse.showSection(.recommended) }, onOpen: { open($0, browse) })
+            DiscoverySection(kind: .recentlyAdded, cards: browse.recentlyAdded, onShowMore: { browse.showSection(.recentlyAdded) }, onOpen: { open($0, browse) })
+        }
+    }
+
+    @ViewBuilder
+    private func search(_ browse: BrowseModel) -> some View {
+        VStack(alignment: .leading, spacing: 20) {
+            FilterBar(browse: browse)
+            if browse.results.isEmpty, !browse.searchBusy {
+                ContentUnavailableView(
+                    "No results found",
+                    systemImage: "magnifyingglass",
+                    description: Text("Try different keywords or filters")
+                )
+                .padding(.top, 40)
+            } else {
+                MangaGrid(cards: browse.results, onOpen: { open($0, browse) }, onReachEnd: { browse.loadMore() })
+                if browse.canLoadMore {
+                    ProgressView()
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 8)
+                }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func section(_ browse: BrowseModel, kind: SectionKind) -> some View {
+        VStack(alignment: .leading, spacing: 20) {
+            MangaGrid(cards: browse.sectionItems, onOpen: { open($0, browse) }, onReachEnd: { browse.loadMoreSection() })
+            if browse.canLoadMoreSection {
+                ProgressView()
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 8)
+            }
+        }
+    }
+
+    private func open(_ id: String, _ browse: BrowseModel) {
+        browse.openManga(id)
+        path.append(id)
+    }
+}
+
+private let gridColumns = [GridItem(.adaptive(minimum: 140), spacing: 16)]
+
+struct MangaGrid: View {
+    let cards: [MangaCard]
+    let onOpen: (String) -> Void
+    var onReachEnd: (() -> Void)? = nil
+
+    var body: some View {
+        LazyVGrid(columns: gridColumns, spacing: 16) {
+            ForEach(cards) { card in
+                Button {
+                    onOpen(card.id)
+                } label: {
+                    MangaCardView(card: card)
+                        .frame(maxHeight: .infinity, alignment: .top)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel([card.title, card.author, card.status].filter { !$0.isEmpty }.joined(separator: ", "))
+                .onAppear {
+                    if card.id == cards.last?.id { onReachEnd?() }
+                }
+            }
+        }
+    }
+}
+
+struct DiscoverySection: View {
+    let kind: SectionKind
+    let cards: [MangaCard]
+    let onShowMore: () -> Void
+    let onOpen: (String) -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            HStack(alignment: .firstTextBaseline) {
+                Text(kind.title)
+                    .font(.headline)
+                Spacer()
+                Button("Show more", action: onShowMore)
+                    .buttonStyle(.plain)
+                    .font(.subheadline)
+                    .foregroundStyle(.tint)
+                    .accessibilityLabel("Show more, \(kind.title)")
+            }
+            MangaGrid(cards: Array(cards.prefix(6)), onOpen: onOpen)
+        }
+        .padding(20)
+        .glassCard(in: RoundedRectangle(cornerRadius: 16))
+    }
+}
+
+struct FilterBar: View {
+    let browse: BrowseModel
+
+    var body: some View {
+        HStack(spacing: 16) {
+            Picker("Status", selection: Binding(
+                get: { browse.statusFilter },
+                set: { browse.setStatus($0) }
+            )) {
+                Text("All Status").tag("")
+                Text("Ongoing").tag("ongoing")
+                Text("Completed").tag("completed")
+                Text("Hiatus").tag("hiatus")
+                Text("Cancelled").tag("cancelled")
+            }
+            .pickerStyle(.menu)
+
+            Picker("Sort", selection: Binding(
+                get: { browse.sortOrder },
+                set: { browse.setSort($0) }
+            )) {
+                ForEach(SearchSort.allCases) { sort in
+                    Text(sort.label).tag(sort)
+                }
+            }
+            .pickerStyle(.menu)
+
+            Spacer()
+        }
+        .padding(16)
+        .glassCard(in: RoundedRectangle(cornerRadius: 16))
+    }
 }
 
 struct MangaCardView: View {
@@ -65,13 +232,22 @@ struct MangaCardView: View {
             CoverImage(url: card.coverURL, aspectRatio: 2.0 / 3.0)
                 .clipShape(RoundedRectangle(cornerRadius: 8))
             Text(card.title)
-                .font(.caption)
+                .font(.caption).bold()
                 .lineLimit(2)
                 .frame(maxWidth: .infinity, alignment: .leading)
+            if !card.author.isEmpty {
+                Text(card.author)
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
             if !card.status.isEmpty {
                 Text(card.status.capitalized)
                     .font(.caption2)
-                    .foregroundStyle(.secondary)
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 3)
+                    .background(.quaternary, in: Capsule())
             }
         }
     }
@@ -82,19 +258,23 @@ struct CoverImage: View {
     var aspectRatio: CGFloat = 2.0 / 3.0
 
     var body: some View {
-        AsyncImage(url: URL(string: url)) { phase in
-            switch phase {
-            case let .success(image):
-                image.resizable().scaledToFill()
-            case .failure:
-                placeholder(systemImage: "photo")
-            case .empty:
-                placeholder(systemImage: nil)
-            @unknown default:
-                placeholder(systemImage: "photo")
+        Color.clear
+            .aspectRatio(aspectRatio, contentMode: .fit)
+            .overlay {
+                AsyncImage(url: URL(string: url)) { phase in
+                    switch phase {
+                    case let .success(image):
+                        image.resizable().scaledToFill()
+                    case .failure:
+                        placeholder(systemImage: "photo")
+                    case .empty:
+                        placeholder(systemImage: nil)
+                    @unknown default:
+                        placeholder(systemImage: "photo")
+                    }
+                }
             }
-        }
-        .aspectRatio(aspectRatio, contentMode: .fit)
+            .clipped()
     }
 
     @ViewBuilder

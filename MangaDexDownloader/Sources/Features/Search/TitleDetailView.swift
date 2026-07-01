@@ -31,6 +31,7 @@ struct TitleDetailView: View {
             }
             .padding()
         }
+        .coordinateSpace(.named("detailScroll"))
         .navigationTitle(browse.mangaTitle.isEmpty ? "Title" : browse.mangaTitle)
         .overlay {
             if browse.detailBusy { ProgressView() }
@@ -40,7 +41,7 @@ struct TitleDetailView: View {
     @ViewBuilder
     private func header(_ browse: BrowseModel) -> some View {
         HStack(alignment: .top, spacing: 16) {
-            CoverImage(url: browse.mangaCoverURL)
+            ParallaxCover(url: browse.mangaCoverURL)
                 .frame(width: 160)
                 .clipShape(RoundedRectangle(cornerRadius: 10))
             VStack(alignment: .leading, spacing: 8) {
@@ -119,6 +120,38 @@ struct FilterChip: View {
             in: Capsule()
         )
         .foregroundStyle(selected ? Color.white : Color.primary)
+    }
+}
+
+/// Scoped to the detail header on purpose; the shared `CoverImage` (grid, list)
+/// must stay static. `overscale` supplies bleed room and `drift` is clamped to
+/// that bleed so parallax never exposes empty edges.
+struct ParallaxCover: View {
+    let url: String
+    var aspectRatio: CGFloat = 2.0 / 3.0
+    var magnitude: CGFloat = 0.15
+    var overscale: CGFloat = 1.25
+
+    var body: some View {
+        Color.clear
+            .aspectRatio(aspectRatio, contentMode: .fit)
+            .overlay {
+                CoverImage(url: url, aspectRatio: aspectRatio)
+                    .scaleEffect(overscale)
+                    .visualEffect { content, proxy in
+                        let minY = proxy.frame(in: .named("detailScroll")).minY
+                        let bleed = proxy.size.height * (overscale - 1) / 2
+                        let drift = (minY * magnitude).clamped(to: -bleed...bleed)
+                        return content.offset(y: drift)
+                    }
+            }
+            .clipped()
+    }
+}
+
+private extension Comparable {
+    func clamped(to range: ClosedRange<Self>) -> Self {
+        min(max(self, range.lowerBound), range.upperBound)
     }
 }
 

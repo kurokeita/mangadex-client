@@ -10,7 +10,7 @@ enum SidebarSection: String, CaseIterable, Identifiable {
 
     var title: String {
         switch self {
-        case .search: "Search"
+        case .search: "Browse"
         case .queue: "Queue"
         case .library: "Library"
         case .settings: "Settings"
@@ -19,7 +19,7 @@ enum SidebarSection: String, CaseIterable, Identifiable {
 
     var systemImage: String {
         switch self {
-        case .search: "magnifyingglass"
+        case .search: "books.vertical"
         case .queue: "arrow.down.circle"
         case .library: "books.vertical"
         case .settings: "gearshape"

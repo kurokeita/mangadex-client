@@ -13,6 +13,7 @@ struct CoverArt: Identifiable, Hashable, Sendable {
 struct Manga: Identifiable, Hashable, Sendable {
     let id: String
     let title: String
+    let author: String
     let description: String
     let status: String?
     let contentRating: String?
@@ -73,9 +74,11 @@ enum EntityMapper {
         }
         let cover = relationships(entity, "cover_art").first
         let coverName = (cover?["attributes"] as? [String: Any])?["fileName"] as? String
+        let author = (relationships(entity, "author").first?["attributes"] as? [String: Any])?["name"] as? String ?? ""
         return Manga(
             id: entity["id"] as? String ?? "",
             title: pickTitle(attrs),
+            author: author,
             description: description,
             status: attrs["status"] as? String,
             contentRating: attrs["contentRating"] as? String,

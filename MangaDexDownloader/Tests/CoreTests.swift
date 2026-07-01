@@ -53,6 +53,19 @@ struct EntityMapperTests {
         #expect(manga.coverFileName == "cover.jpg")
         #expect(manga.status == "ongoing")
         #expect(manga.availableLanguages == ["en", "ja"])
+        #expect(manga.author == "")
+    }
+
+    @Test func mangaParsesAuthorRelationship() {
+        let entity: [String: Any] = [
+            "id": "m2",
+            "attributes": ["title": ["en": "Authored"]],
+            "relationships": [
+                ["type": "author", "id": "a1", "attributes": ["name": "Jane Doe"]],
+            ],
+        ]
+        let manga = EntityMapper.manga(entity)
+        #expect(manga.author == "Jane Doe")
     }
 
     @Test func chapterExtractsGroups() {
@@ -77,6 +90,56 @@ struct EntityMapperTests {
         let server = EntityMapper.atHome(payload)
         #expect(server.pageURLs().first == "https://at.home/data/deadbeef/p1-full.png")
         #expect(server.pageURLs(dataSaver: true).first == "https://at.home/data-saver/deadbeef/p1-ds.jpg")
+    }
+}
+
+@Suite("Manga order")
+struct MangaOrderTests {
+    @Test func orderMapsToQueryItems() {
+        #expect(MangaOrder.latestUpdated.queryItems == [URLQueryItem(name: "order[updatedAt]", value: "desc")])
+        #expect(MangaOrder.recentlyAdded.queryItems == [URLQueryItem(name: "order[createdAt]", value: "desc")])
+        #expect(MangaOrder.followedCount.queryItems == [URLQueryItem(name: "order[followedCount]", value: "desc")])
+        #expect(MangaOrder.ratingHigh.queryItems.first?.value == "desc")
+        #expect(MangaOrder.ratingLow.queryItems.first?.value == "asc")
+        #expect(MangaOrder.ratingLow.queryItems.first?.name == "order[rating]")
+        #expect(MangaOrder.titleAsc.queryItems == [URLQueryItem(name: "order[title]", value: "asc")])
+    }
+}
+
+@Suite("Browse discovery")
+struct BrowseDiscoveryTests {
+    @Test func sectionKindMapsOrder() {
+        #expect(SectionKind.latest.order.queryItems.first?.name == "order[updatedAt]")
+        #expect(SectionKind.recommended.order.queryItems.first?.name == "order[followedCount]")
+        #expect(SectionKind.recentlyAdded.order.queryItems.first?.name == "order[createdAt]")
+    }
+
+    @Test func sectionTitles() {
+        #expect(SectionKind.latest.title == "Latest Updated")
+        #expect(SectionKind.recommended.title == "Recommended")
+        #expect(SectionKind.recentlyAdded.title == "Recently Added")
+    }
+
+    @Test func searchSortMapsOrder() {
+        #expect(SearchSort.relevance.order.queryItems.first?.name == "order[relevance]")
+        #expect(SearchSort.ratingLow.order.queryItems == [URLQueryItem(name: "order[rating]", value: "asc")])
+        #expect(SearchSort.ratingHigh.order.queryItems.first?.value == "desc")
+        #expect(SearchSort.titleAsc.order.queryItems.first?.value == "asc")
+        #expect(SearchSort.titleDesc.order.queryItems == [URLQueryItem(name: "order[title]", value: "desc")])
+    }
+}
+
+@Suite("Dedup")
+struct DedupTests {
+    @Test func dedupedByIDKeepsFirstOccurrence() {
+        let cards = [
+            MangaCard(id: "a", title: "A", author: "", status: "", coverURL: ""),
+            MangaCard(id: "b", title: "B", author: "", status: "", coverURL: ""),
+            MangaCard(id: "a", title: "A duplicate", author: "", status: "", coverURL: ""),
+        ]
+        let result = cards.dedupedByID()
+        #expect(result.map(\.id) == ["a", "b"])
+        #expect(result.first?.title == "A")
     }
 }
 

@@ -1,9 +1,18 @@
 import Foundation
 import Observation
 
+extension Array where Element: Identifiable {
+    // MangaDex offset pagination repeats manga across pages; ForEach needs unique IDs.
+    func dedupedByID() -> [Element] {
+        var seen = Set<Element.ID>()
+        return filter { seen.insert($0.id).inserted }
+    }
+}
+
 struct MangaCard: Identifiable, Sendable {
     let id: String
     let title: String
+    let author: String
     let status: String
     let coverURL: String
 }
@@ -28,15 +37,80 @@ struct GroupFilter: Identifiable, Sendable {
     let selected: Bool
 }
 
+enum SectionKind: String, CaseIterable, Identifiable {
+    case latest, recommended, recentlyAdded
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .latest: "Latest Updated"
+        case .recommended: "Recommended"
+        case .recentlyAdded: "Recently Added"
+        }
+    }
+
+    var order: MangaOrder {
+        switch self {
+        case .latest: .latestUpdated
+        case .recommended: .followedCount
+        case .recentlyAdded: .recentlyAdded
+        }
+    }
+}
+
+enum SearchSort: String, CaseIterable, Identifiable {
+    case relevance, ratingHigh, ratingLow, titleAsc, titleDesc
+    var id: String { rawValue }
+
+    var label: String {
+        switch self {
+        case .relevance: "Relevance"
+        case .ratingHigh: "Rating (High to Low)"
+        case .ratingLow: "Rating (Low to High)"
+        case .titleAsc: "Title (A-Z)"
+        case .titleDesc: "Title (Z-A)"
+        }
+    }
+
+    var order: MangaOrder {
+        switch self {
+        case .relevance: .relevance
+        case .ratingHigh: .ratingHigh
+        case .ratingLow: .ratingLow
+        case .titleAsc: .titleAsc
+        case .titleDesc: .titleDesc
+        }
+    }
+}
+
+enum BrowseMode: Equatable {
+    case landing
+    case search
+    case section(SectionKind)
+}
+
 @MainActor
 @Observable
 final class BrowseModel {
     var searchText = ""
+    var statusFilter = ""
+    var sortOrder: SearchSort = .relevance
+    private(set) var mode: BrowseMode = .landing
     private(set) var results: [MangaCard] = []
     private(set) var searchBusy = false
     private(set) var detailBusy = false
     private(set) var error = ""
     private(set) var canLoadMore = false
+
+    private(set) var latest: [MangaCard] = []
+    private(set) var recommended: [MangaCard] = []
+    private(set) var recentlyAdded: [MangaCard] = []
+    private(set) var discoveryBusy = false
+
+    private(set) var sectionKind: SectionKind?
+    private(set) var sectionItems: [MangaCard] = []
+    private(set) var sectionBusy = false
+    private(set) var canLoadMoreSection = false
 
     private(set) var mangaTitle = ""
     private(set) var mangaStatus = ""
@@ -57,6 +131,7 @@ final class BrowseModel {
     @ObservationIgnored private let page = 20
     @ObservationIgnored private var query = ""
     @ObservationIgnored private var offset = 0
+    @ObservationIgnored private var sectionOffset = 0
     @ObservationIgnored private var mangaId = ""
     @ObservationIgnored private var allChapters: [Chapter] = []
     @ObservationIgnored private var languageCodes: [String] = []
@@ -74,6 +149,7 @@ final class BrowseModel {
     func search(_ text: String) {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return }
+        mode = .search
         query = trimmed
         offset = 0
         error = ""
@@ -94,6 +170,61 @@ final class BrowseModel {
         error = ""
         searchBusy = true
         Task { await runSearch(query: query, offset: 0, append: false) }
+    }
+
+    func refresh() {
+        switch mode {
+        case .landing: loadDiscovery()
+        case .search: refreshForFilterChange()
+        case let .section(kind): showSection(kind)
+        }
+    }
+
+    func setStatus(_ value: String) {
+        statusFilter = value
+        refreshForFilterChange()
+    }
+
+    func setSort(_ value: SearchSort) {
+        sortOrder = value
+        refreshForFilterChange()
+    }
+
+    func loadDiscovery() {
+        guard !discoveryBusy else { return }
+        error = ""
+        discoveryBusy = true
+        Task { await runDiscovery() }
+    }
+
+    func showSection(_ kind: SectionKind) {
+        mode = .section(kind)
+        sectionKind = kind
+        sectionItems = []
+        sectionOffset = 0
+        error = ""
+        sectionBusy = true
+        Task { await runSection(kind: kind, offset: 0, append: false) }
+    }
+
+    func loadMoreSection() {
+        guard canLoadMoreSection, !sectionBusy, let kind = sectionKind else { return }
+        sectionOffset += page
+        sectionBusy = true
+        Task { await runSection(kind: kind, offset: sectionOffset, append: true) }
+    }
+
+    func goToLanding() {
+        mode = .landing
+    }
+
+    func clearSearch() {
+        searchText = ""
+        query = ""
+        results = []
+        error = ""
+        canLoadMore = false
+        mode = .landing
     }
 
     func openManga(_ id: String) {
@@ -144,16 +275,57 @@ final class BrowseModel {
 
     private func runSearch(query: String, offset: Int, append: Bool) async {
         do {
-            let found = try await client.searchManga(
-                query, limit: page, offset: offset, includeNSFW: settings.showNSFW
+            let found = try await client.browseManga(
+                order: sortOrder.order,
+                title: query,
+                status: statusFilter.isEmpty ? nil : statusFilter,
+                limit: page,
+                offset: offset,
+                includeNSFW: settings.showNSFW
             )
             let rows = found.map { card($0, size: 256) }
-            if append { results += rows } else { results = rows }
+            results = (append ? results + rows : rows).dedupedByID()
             canLoadMore = rows.count == page
         } catch {
             self.error = (error as? APIError)?.errorDescription ?? "\(error)"
         }
         searchBusy = false
+    }
+
+    private func runDiscovery() async {
+        async let latestFeed = feed(.latest)
+        async let recommendedFeed = feed(.recommended)
+        async let recentFeed = feed(.recentlyAdded)
+        latest = await latestFeed
+        recommended = await recommendedFeed
+        recentlyAdded = await recentFeed
+        discoveryBusy = false
+    }
+
+    private func feed(_ kind: SectionKind) async -> [MangaCard] {
+        do {
+            let found = try await client.browseManga(
+                order: kind.order, limit: page, includeNSFW: settings.showNSFW
+            )
+            return found.map { card($0, size: 256) }.dedupedByID()
+        } catch {
+            self.error = (error as? APIError)?.errorDescription ?? "\(error)"
+            return []
+        }
+    }
+
+    private func runSection(kind: SectionKind, offset: Int, append: Bool) async {
+        do {
+            let found = try await client.browseManga(
+                order: kind.order, limit: page, offset: offset, includeNSFW: settings.showNSFW
+            )
+            let rows = found.map { card($0, size: 256) }
+            sectionItems = (append ? sectionItems + rows : rows).dedupedByID()
+            canLoadMoreSection = rows.count == page
+        } catch {
+            self.error = (error as? APIError)?.errorDescription ?? "\(error)"
+        }
+        sectionBusy = false
     }
 
     private func runDetail(_ id: String) async {
@@ -209,7 +381,7 @@ final class BrowseModel {
     }
 
     private func card(_ manga: Manga, size: Int) -> MangaCard {
-        MangaCard(id: manga.id, title: manga.title, status: manga.status ?? "", coverURL: cover(manga, size: size))
+        MangaCard(id: manga.id, title: manga.title, author: manga.author, status: manga.status ?? "", coverURL: cover(manga, size: size))
     }
 
     private func chapterRow(_ chapter: Chapter) -> ChapterRow {
