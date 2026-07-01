@@ -1,0 +1,8 @@
+.DS_Store
+build/
+dist/
+DerivedData/
+MangaDexDownloader/*.xcodeproj
+**/xcuserdata/
+node_modules/
+.agents/PRPs/

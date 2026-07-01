@@ -1,0 +1,8 @@
+{
+  "qt-qml.qmlls.enabled": true,
+  "qt-qml.qmlls.customExePath": "${workspaceFolder}/.venv/lib/python3.12/site-packages/PySide6/qmlls",
+  "qt-qml.qmlls.useNoCMakeCalls": true,
+  "qt-qml.qmlls.additionalImportPaths": [
+    "${workspaceFolder}/src/app/ui/qml"
+  ]
+}

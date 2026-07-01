@@ -1,0 +1,152 @@
+import Foundation
+import Testing
+@testable import MangaDexDownloader
+
+@Suite("Naming")
+struct NamingTests {
+    @Test func sanitizeReplacesIllegalCharacters() {
+        #expect(Naming.sanitize("a/b:c*d?") == "a_b_c_d_")
+        #expect(Naming.sanitize("  spaced   out  ") == "spaced out")
+        #expect(Naming.sanitize("trailing. ") == "trailing")
+        #expect(Naming.sanitize("") == "_")
+    }
+
+    @Test func chapterBasenameBuildsParts() {
+        let chapter = Chapter(
+            id: "1", volume: "2", chapter: "10", title: nil, language: "en",
+            pages: 20, externalURL: nil, groupIDs: ["g"], groupNames: ["Scans"], publishedAt: nil
+        )
+        #expect(Naming.chapterBasename(chapter) == "Vol.2 Ch.10 [Scans]")
+    }
+
+    @Test func chapterBasenameOneshot() {
+        let chapter = Chapter(
+            id: "1", volume: nil, chapter: nil, title: nil, language: nil,
+            pages: nil, externalURL: nil, groupIDs: [], groupNames: [], publishedAt: nil
+        )
+        #expect(Naming.chapterBasename(chapter) == "Oneshot")
+    }
+
+    @Test func pageFilenameUsesExtensionAndPadding() {
+        #expect(Naming.pageFilename(index: 1, url: "https://x/data/h/p1-full.png") == "001.png")
+        #expect(Naming.pageFilename(index: 12, url: "https://x/data/h/p") == "012.jpg")
+    }
+}
+
+@Suite("Entity mapping")
+struct EntityMapperTests {
+    @Test func mangaPrefersEnglishTitleAndCover() {
+        let entity: [String: Any] = [
+            "id": "m1",
+            "attributes": [
+                "title": ["en": "Test Manga", "ja": "テスト"],
+                "description": ["en": "A description"],
+                "status": "ongoing",
+                "availableTranslatedLanguages": ["en", "ja"],
+            ],
+            "relationships": [
+                ["type": "cover_art", "id": "c1", "attributes": ["fileName": "cover.jpg"]],
+            ],
+        ]
+        let manga = EntityMapper.manga(entity)
+        #expect(manga.title == "Test Manga")
+        #expect(manga.coverFileName == "cover.jpg")
+        #expect(manga.status == "ongoing")
+        #expect(manga.availableLanguages == ["en", "ja"])
+    }
+
+    @Test func chapterExtractsGroups() {
+        let entity: [String: Any] = [
+            "id": "ch1",
+            "attributes": ["chapter": "5", "translatedLanguage": "en", "pages": 18],
+            "relationships": [
+                ["type": "scanlation_group", "id": "g1", "attributes": ["name": "Group A"]],
+            ],
+        ]
+        let chapter = EntityMapper.chapter(entity)
+        #expect(chapter.chapter == "5")
+        #expect(chapter.groupIDs == ["g1"])
+        #expect(chapter.groupNames == ["Group A"])
+    }
+
+    @Test func atHomePageURLs() {
+        let payload: [String: Any] = [
+            "baseUrl": "https://at.home",
+            "chapter": ["hash": "deadbeef", "data": ["p1-full.png"], "dataSaver": ["p1-ds.jpg"]],
+        ]
+        let server = EntityMapper.atHome(payload)
+        #expect(server.pageURLs().first == "https://at.home/data/deadbeef/p1-full.png")
+        #expect(server.pageURLs(dataSaver: true).first == "https://at.home/data-saver/deadbeef/p1-ds.jpg")
+    }
+}
+
+@Suite("Cover URL")
+struct CoverURLTests {
+    @Test func formatsBySize() {
+        let client = MangaDexClient()
+        #expect(client.coverURL(mangaID: "m", fileName: "c.jpg") == "https://uploads.mangadex.org/covers/m/c.jpg")
+        #expect(client.coverURL(mangaID: "m", fileName: "c.jpg", size: 256) == "https://uploads.mangadex.org/covers/m/c.jpg.256.jpg")
+        #expect(client.coverURL(mangaID: "m", fileName: "c.jpg", size: 512) == "https://uploads.mangadex.org/covers/m/c.jpg.512.jpg")
+    }
+}
+
+@Suite("Overwrite policy")
+struct OverwriteTests {
+    @Test func resolvesTargets() throws {
+        let dir = FileManager.default.temporaryDirectory
+            .appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let file = dir.appendingPathComponent("Ch.1.cbz")
+
+        #expect(OutputWriter.resolveTarget(file, policy: .skip) == file)
+        try Data("x".utf8).write(to: file)
+        #expect(OutputWriter.resolveTarget(file, policy: .skip) == nil)
+        #expect(OutputWriter.resolveTarget(file, policy: .overwrite) == file)
+        let renamed = OutputWriter.resolveTarget(file, policy: .rename)
+        #expect(renamed?.lastPathComponent == "Ch.1 (1).cbz")
+    }
+}
+
+@Suite("CBZ writer")
+struct ZipTests {
+    @Test func writesValidArchive() throws {
+        let dir = FileManager.default.temporaryDirectory
+            .appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+
+        let target = dir.appendingPathComponent("test.cbz")
+        let comic = Data("<?xml version='1.0'?><ComicInfo><Series>S</Series></ComicInfo>".utf8)
+        let pages = [Page(name: "001.jpg", data: Data(repeating: 0xAB, count: 4096))]
+        try OutputWriter.writeCBZ(target, pages: pages, comicInfo: comic)
+
+        #expect(FileManager.default.fileExists(atPath: target.path))
+
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: "/usr/bin/unzip")
+        process.arguments = ["-t", target.path]
+        let pipe = Pipe()
+        process.standardOutput = pipe
+        process.standardError = pipe
+        try process.run()
+        process.waitUntilExit()
+        let output = String(data: pipe.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8) ?? ""
+        #expect(process.terminationStatus == 0)
+        #expect(output.contains("No errors detected"))
+        #expect(output.contains("ComicInfo.xml"))
+        #expect(output.contains("001.jpg"))
+    }
+}
+
+@Suite("Rate limiter")
+struct RateLimiterTests {
+    @Test func throttlesBeyondRate() async {
+        let limiter = RateLimiter(ratePerSecond: 3)
+        let clock = ContinuousClock()
+        let start = clock.now
+        for _ in 0..<4 { await limiter.acquire() }
+        let elapsed = start.duration(to: clock.now)
+        #expect(elapsed > .milliseconds(800))
+    }
+}

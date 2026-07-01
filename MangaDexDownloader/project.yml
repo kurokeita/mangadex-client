@@ -1,0 +1,49 @@
+name: MangaDexDownloader
+options:
+  bundleIdPrefix: com.mangadexdownloader
+  deploymentTarget:
+    macOS: "14.0"
+  createIntermediateGroups: true
+settings:
+  base:
+    SWIFT_VERSION: "6.0"
+    MARKETING_VERSION: "0.1.0"
+    CURRENT_PROJECT_VERSION: "1"
+targets:
+  MangaDexDownloader:
+    type: application
+    platform: macOS
+    deploymentTarget: "14.0"
+    sources:
+      - Sources
+      - Resources
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.mangadexdownloader.app
+        PRODUCT_NAME: MangaDexDownloader
+        INFOPLIST_FILE: Info.plist
+        GENERATE_INFOPLIST_FILE: NO
+        ENABLE_HARDENED_RUNTIME: NO
+        CODE_SIGN_IDENTITY: "-"
+        CODE_SIGN_STYLE: Manual
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
+    scheme:
+      testTargets:
+        - MangaDexDownloaderTests
+  MangaDexDownloaderTests:
+    type: bundle.unit-test
+    platform: macOS
+    deploymentTarget: "14.0"
+    sources:
+      - Tests
+    dependencies:
+      - target: MangaDexDownloader
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.mangadexdownloader.app.tests
+        GENERATE_INFOPLIST_FILE: YES
+        BUNDLE_LOADER: "$(TEST_HOST)"
+        TEST_HOST: "$(BUILT_PRODUCTS_DIR)/MangaDexDownloader.app/Contents/MacOS/MangaDexDownloader"
+        CODE_SIGN_IDENTITY: "-"
+        CODE_SIGN_STYLE: Manual

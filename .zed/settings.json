@@ -1,0 +1,12 @@
+{
+  "lsp": {
+    "qmljs": {
+      "binary": {
+        "arguments": [
+          "-I",
+          "src/app/ui/qml"
+        ]
+      }
+    }
+  }
+}
