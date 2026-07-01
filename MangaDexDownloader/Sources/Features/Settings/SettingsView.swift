@@ -41,7 +41,12 @@ struct SettingsView: View {
                 Toggle("Image folder", isOn: $settings.outputFolder)
                 Toggle("Data saver (smaller images)", isOn: $settings.dataSaver)
             }
+
+            Section("Content") {
+                Toggle("Show NSFW content in search", isOn: $settings.showNSFW)
+            }
         }
+        .onChange(of: settings.showNSFW) { model.browse.refreshForFilterChange() }
         .formStyle(.grouped)
         .navigationTitle("Settings")
         .fileImporter(

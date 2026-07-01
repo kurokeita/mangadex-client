@@ -15,7 +15,7 @@ final class AppModel {
         let settings = SettingsStore()
         let queue = DownloadQueue(client: client, settings: settings)
         let library = LibraryModel(client: client, queue: queue, repository: JSONLibraryRepository())
-        let browse = BrowseModel(client: client, queue: queue, library: library)
+        let browse = BrowseModel(client: client, queue: queue, library: library, settings: settings)
         self.client = client
         self.settings = settings
         self.queue = queue

@@ -9,6 +9,11 @@ final class MangaDexClient: Sendable {
     static let maxFeedLimit = 500
     static let offsetCap = 10_000
     static let contentRatings = ["safe", "suggestive", "erotica", "pornographic"]
+    static let safeContentRatings = ["safe", "suggestive"]
+
+    static func contentRatings(includeNSFW: Bool) -> [String] {
+        includeNSFW ? contentRatings : safeContentRatings
+    }
 
     private let session: URLSession
     private let limiter: RateLimiter
@@ -99,7 +104,12 @@ final class MangaDexClient: Sendable {
         payload["data"] as? [[String: Any]] ?? []
     }
 
-    func searchManga(_ title: String, limit: Int = 20, offset: Int = 0) async throws -> [Manga] {
+    func searchManga(
+        _ title: String,
+        limit: Int = 20,
+        offset: Int = 0,
+        includeNSFW: Bool = true
+    ) async throws -> [Manga] {
         var query = [
             URLQueryItem(name: "title", value: title),
             URLQueryItem(name: "limit", value: String(limit)),
@@ -107,7 +117,9 @@ final class MangaDexClient: Sendable {
             URLQueryItem(name: "includes[]", value: "cover_art"),
             URLQueryItem(name: "order[relevance]", value: "desc"),
         ]
-        query += Self.contentRatings.map { URLQueryItem(name: "contentRating[]", value: $0) }
+        query += Self.contentRatings(includeNSFW: includeNSFW).map {
+            URLQueryItem(name: "contentRating[]", value: $0)
+        }
         let payload = try await requestJSON(path: "/manga", query: query)
         return dataArray(payload).map(EntityMapper.manga)
     }

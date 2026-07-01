@@ -15,6 +15,7 @@ final class SettingsStore {
         static let cbz = "outputCbz"
         static let folder = "outputFolder"
         static let dataSaver = "dataSaver"
+        static let showNSFW = "showNSFW"
     }
 
     @ObservationIgnored private let defaults: UserDefaults
@@ -58,6 +59,10 @@ final class SettingsStore {
         didSet { defaults.set(dataSaver, forKey: Keys.dataSaver) }
     }
 
+    var showNSFW: Bool {
+        didSet { defaults.set(showNSFW, forKey: Keys.showNSFW) }
+    }
+
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
         let storedThreads = defaults.object(forKey: Keys.threads) as? Int ?? 4
@@ -70,6 +75,7 @@ final class SettingsStore {
         outputCbz = defaults.object(forKey: Keys.cbz) as? Bool ?? true
         outputFolder = defaults.object(forKey: Keys.folder) as? Bool ?? false
         dataSaver = defaults.object(forKey: Keys.dataSaver) as? Bool ?? false
+        showNSFW = defaults.object(forKey: Keys.showNSFW) as? Bool ?? false
     }
 
     var downloadOptions: DownloadOptions {

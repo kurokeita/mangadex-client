@@ -31,6 +31,7 @@ struct GroupFilter: Identifiable, Sendable {
 @MainActor
 @Observable
 final class BrowseModel {
+    var searchText = ""
     private(set) var results: [MangaCard] = []
     private(set) var searchBusy = false
     private(set) var detailBusy = false
@@ -52,6 +53,7 @@ final class BrowseModel {
     @ObservationIgnored private let client: MangaDexClient
     @ObservationIgnored private let queue: DownloadQueue
     @ObservationIgnored private let library: LibraryModel
+    @ObservationIgnored private let settings: SettingsStore
     @ObservationIgnored private let page = 20
     @ObservationIgnored private var query = ""
     @ObservationIgnored private var offset = 0
@@ -62,10 +64,11 @@ final class BrowseModel {
     @ObservationIgnored private var languageFilter: Set<String> = []
     @ObservationIgnored private var groupFilter: Set<String> = []
 
-    init(client: MangaDexClient, queue: DownloadQueue, library: LibraryModel) {
+    init(client: MangaDexClient, queue: DownloadQueue, library: LibraryModel, settings: SettingsStore) {
         self.client = client
         self.queue = queue
         self.library = library
+        self.settings = settings
     }
 
     func search(_ text: String) {
@@ -83,6 +86,14 @@ final class BrowseModel {
         offset += page
         searchBusy = true
         Task { await runSearch(query: query, offset: offset, append: true) }
+    }
+
+    func refreshForFilterChange() {
+        guard !query.isEmpty else { return }
+        offset = 0
+        error = ""
+        searchBusy = true
+        Task { await runSearch(query: query, offset: 0, append: false) }
     }
 
     func openManga(_ id: String) {
@@ -133,7 +144,9 @@ final class BrowseModel {
 
     private func runSearch(query: String, offset: Int, append: Bool) async {
         do {
-            let found = try await client.searchManga(query, limit: page, offset: offset)
+            let found = try await client.searchManga(
+                query, limit: page, offset: offset, includeNSFW: settings.showNSFW
+            )
             let rows = found.map { card($0, size: 256) }
             if append { results += rows } else { results = rows }
             canLoadMore = rows.count == page

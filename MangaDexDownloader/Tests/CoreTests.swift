@@ -139,6 +139,20 @@ struct ZipTests {
     }
 }
 
+@Suite("Content rating filter")
+struct ContentRatingTests {
+    @Test func includesAllRatingsWhenNSFWShown() {
+        #expect(MangaDexClient.contentRatings(includeNSFW: true) == ["safe", "suggestive", "erotica", "pornographic"])
+    }
+
+    @Test func excludesAdultRatingsWhenNSFWHidden() {
+        let ratings = MangaDexClient.contentRatings(includeNSFW: false)
+        #expect(ratings == ["safe", "suggestive"])
+        #expect(!ratings.contains("erotica"))
+        #expect(!ratings.contains("pornographic"))
+    }
+}
+
 @Suite("Rate limiter")
 struct RateLimiterTests {
     @Test func throttlesBeyondRate() async {

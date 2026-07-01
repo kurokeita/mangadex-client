@@ -2,13 +2,12 @@ import SwiftUI
 
 struct SearchView: View {
     @Environment(AppModel.self) private var model
-    @State private var text = ""
     @State private var path: [String] = []
 
     private let columns = [GridItem(.adaptive(minimum: 160), spacing: 16)]
 
     var body: some View {
-        let browse = model.browse
+        @Bindable var browse = model.browse
         NavigationStack(path: $path) {
             ScrollView {
                 if browse.results.isEmpty && !browse.searchBusy {
@@ -41,8 +40,8 @@ struct SearchView: View {
             .navigationDestination(for: String.self) { _ in
                 TitleDetailView()
             }
-            .searchable(text: $text, prompt: "Search titles")
-            .onSubmit(of: .search) { browse.search(text) }
+            .searchable(text: $browse.searchText, prompt: "Search titles")
+            .onSubmit(of: .search) { browse.search(browse.searchText) }
             .overlay {
                 if browse.searchBusy { ProgressView() }
             }
