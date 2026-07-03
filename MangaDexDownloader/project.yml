@@ -9,11 +9,19 @@ settings:
     SWIFT_VERSION: "6.0"
     MARKETING_VERSION: "0.1.0"
     CURRENT_PROJECT_VERSION: "1"
+packages:
+  ZIPFoundation:
+    url: https://github.com/weichsel/ZIPFoundation.git
+    from: 0.9.19
+
 targets:
   MangaDexDownloader:
     type: application
     platform: macOS
     deploymentTarget: "14.0"
+    dependencies:
+      - package: ZIPFoundation
+
     sources:
       - Sources
       - Resources

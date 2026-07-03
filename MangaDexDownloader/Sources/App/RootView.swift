@@ -1,17 +1,22 @@
 import SwiftUI
 
 struct RootView: View {
+    @Environment(AppModel.self) private var model
     @State private var selection: SidebarSection? = .browse
 
     var body: some View {
-        NavigationSplitView {
-            List(SidebarSection.allCases, selection: $selection) { section in
-                Label(section.title, systemImage: section.systemImage)
-                    .tag(section)
+        if model.reader.isOpen {
+            ReaderView()
+        } else {
+            NavigationSplitView {
+                List(SidebarSection.allCases, selection: $selection) { section in
+                    Label(section.title, systemImage: section.systemImage)
+                        .tag(section)
+                }
+                .navigationSplitViewColumnWidth(min: 200, ideal: 220)
+            } detail: {
+                detail
             }
-            .navigationSplitViewColumnWidth(min: 200, ideal: 220)
-        } detail: {
-            detail
         }
     }
 

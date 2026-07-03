@@ -1,4 +1,5 @@
 import Foundation
+import SwiftData
 import Testing
 @testable import MangaDexDownloader
 
@@ -236,7 +237,6 @@ struct SettingsStoreTests {
         store.overwritePolicy = .overwrite
         store.outputCbz = true
         store.outputFolder = false
-        store.dataSaver = true
         store.showNSFW = true
 
         store.resetToDefaults()
@@ -247,7 +247,6 @@ struct SettingsStoreTests {
         #expect(store.overwritePolicy == .skip)
         #expect(store.outputCbz == false)
         #expect(store.outputFolder == true)
-        #expect(store.dataSaver == false)
         #expect(store.showNSFW == false)
     }
 
@@ -268,6 +267,73 @@ struct SettingsStoreTests {
     }
 }
 
+@Suite("Chapter filter store")
+struct ChapterFilterStoreTests {
+    @MainActor
+    private func makeStore() -> (ChapterFilterStore, String, UserDefaults) {
+        let suiteName = "test.chapterfilters.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suiteName)!
+        return (ChapterFilterStore(defaults: defaults), suiteName, defaults)
+    }
+
+    @MainActor
+    @Test func roundTripsPerBookSelection() {
+        let (store, suiteName, defaults) = makeStore()
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+
+        store.save("manga-a", languages: ["en", "ja"], groups: ["g1"])
+        store.save("manga-b", languages: ["fr"], groups: [])
+
+        let a = store.load("manga-a")
+        #expect(a.languages == ["en", "ja"])
+        #expect(a.groups == ["g1"])
+
+        let b = store.load("manga-b")
+        #expect(b.languages == ["fr"])
+        #expect(b.groups.isEmpty)
+    }
+
+    @MainActor
+    @Test func loadsEmptyForUnknownBook() {
+        let (store, suiteName, defaults) = makeStore()
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+        let selection = store.load("never-saved")
+        #expect(selection.languages.isEmpty)
+        #expect(selection.groups.isEmpty)
+    }
+}
+
+@Suite("Reader settings store")
+struct ReaderSettingsStoreTests {
+    @MainActor
+    private func makeStore() -> (ReaderSettingsStore, String, UserDefaults) {
+        let suiteName = "test.readersettings.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suiteName)!
+        return (ReaderSettingsStore(defaults: defaults), suiteName, defaults)
+    }
+
+    @MainActor
+    @Test func roundTripsPerBookSettings() {
+        let (store, suiteName, defaults) = makeStore()
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+
+        store.save("manga-a", pageMode: .single, fitMode: .original, isRTL: true, showProgressBar: false)
+
+        let saved = store.load("manga-a")
+        #expect(saved?.pageMode == .single)
+        #expect(saved?.fitMode == .original)
+        #expect(saved?.isRTL == true)
+        #expect(saved?.showProgressBar == false)
+    }
+
+    @MainActor
+    @Test func loadsNilForUnknownBook() {
+        let (store, suiteName, defaults) = makeStore()
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+        #expect(store.load("never-saved") == nil)
+    }
+}
+
 @Suite("Rate limiter")
 struct RateLimiterTests {
     @Test func throttlesBeyondRate() async {
@@ -277,5 +343,356 @@ struct RateLimiterTests {
         for _ in 0..<4 { await limiter.acquire() }
         let elapsed = start.duration(to: clock.now)
         #expect(elapsed > .milliseconds(800))
+    }
+}
+
+@Suite("Reader pages")
+struct ReaderPageLoaderTests {
+    @Test func externalChapterIsRejected() async {
+        let loader = ReaderPageLoader(client: MangaDexClient())
+        let chapter = Chapter(
+            id: "c1", volume: nil, chapter: "1", title: nil, language: "en",
+            pages: 1, externalURL: "https://elsewhere.example", groupIDs: [], groupNames: [], publishedAt: nil
+        )
+        await #expect(throws: ReaderPageError.self) {
+            _ = try await loader.pageURLs(for: chapter)
+        }
+    }
+}
+
+@MainActor
+private func makeLibrary() -> LibraryModel {
+    let client = MangaDexClient()
+    let settings = SettingsStore(defaults: UserDefaults(suiteName: "test.library.\(UUID().uuidString)")!)
+    let queue = DownloadQueue(client: client, settings: settings)
+    return LibraryModel(client: client, queue: queue, repository: makeInMemoryRepo())
+}
+
+@Suite("Library filter and sort")
+struct LibraryFilterSortTests {
+    @MainActor
+    @Test func unreadFilterHidesReadTitles() {
+        let lib = makeLibrary()
+        lib.record(mangaId: "a", title: "Alpha", coverURL: "", chapterIds: ["c1"])
+        lib.record(mangaId: "b", title: "Beta", coverURL: "", chapterIds: ["c1"])
+        lib.markChapterRead(mangaId: "a", chapterId: "c1")
+        lib.filter = .unread
+        #expect(lib.titles.map(\.id) == ["b"])
+    }
+
+    @MainActor
+    @Test func allFilterShowsEverything() {
+        let lib = makeLibrary()
+        lib.record(mangaId: "a", title: "Alpha", coverURL: "", chapterIds: [])
+        lib.record(mangaId: "b", title: "Beta", coverURL: "", chapterIds: [])
+        lib.filter = .all
+        #expect(lib.titles.count == 2)
+    }
+
+    @MainActor
+    @Test func titleSortOrdersAlphabetically() {
+        let lib = makeLibrary()
+        lib.record(mangaId: "b", title: "Beta", coverURL: "", chapterIds: [])
+        lib.record(mangaId: "a", title: "Alpha", coverURL: "", chapterIds: [])
+        lib.sort = .title
+        #expect(lib.titles.map(\.title) == ["Alpha", "Beta"])
+    }
+}
+
+@MainActor
+private func makeReaderFixture() -> (ReaderModel, LibraryModel) {
+    let client = MangaDexClient()
+    let settings = SettingsStore(defaults: UserDefaults(suiteName: "test.reader.\(UUID().uuidString)")!)
+    let queue = DownloadQueue(client: client, settings: settings)
+    let library = LibraryModel(client: client, queue: queue, repository: makeInMemoryRepo())
+    let reader = ReaderModel(loader: ReaderPageLoader(client: client), library: library)
+    return (reader, library)
+}
+
+private func readerChapter(_ id: String, _ number: String?, external: String? = nil) -> Chapter {
+    Chapter(id: id, volume: nil, chapter: number, title: nil, language: "en",
+            pages: nil, externalURL: external, groupIDs: [], groupNames: [], publishedAt: nil)
+}
+
+@Suite("Reader page modes")
+struct ReaderModeTests {
+    @Test func pagedFlag() {
+        #expect(ReaderPageMode.single.isPaged)
+        #expect(ReaderPageMode.double.isPaged)
+        #expect(!ReaderPageMode.verticalScroll.isPaged)
+        #expect(!ReaderPageMode.horizontalScroll.isPaged)
+    }
+}
+
+@Suite("Reader model")
+struct ReaderModelTests {
+    @MainActor
+    @Test func startSessionFiltersExternalAndShelves() {
+        let (reader, library) = makeReaderFixture()
+        let opened = reader.startSession(
+            mangaId: "m1", title: "T", coverURL: "c",
+            chapters: [readerChapter("a", "1"), readerChapter("x", "2", external: "https://elsewhere"), readerChapter("b", "3")],
+            startAt: "a"
+        )
+        #expect(opened)
+        #expect(reader.isOpen)
+        #expect(reader.chapters.map(\.id) == ["a", "b"])
+        #expect(library.entry(for: "m1") != nil)
+    }
+
+    @MainActor
+    @Test func startSessionRejectsUnknownChapter() {
+        let (reader, _) = makeReaderFixture()
+        let opened = reader.startSession(mangaId: "m1", title: "T", coverURL: "c", chapters: [readerChapter("a", "1")], startAt: "zzz")
+        #expect(!opened)
+        #expect(!reader.isOpen)
+    }
+
+    @MainActor
+    @Test func chapterNavigationClampsAtBounds() {
+        let (reader, _) = makeReaderFixture()
+        reader.startSession(mangaId: "m1", title: "T", coverURL: "c", chapters: [readerChapter("a", "1")], startAt: "a")
+        reader.prevChapter()
+        #expect(reader.chapterIndex == 0)
+        reader.nextChapter()
+        #expect(reader.chapterIndex == 0)
+    }
+
+    @MainActor
+    @Test func pageVisibilityRecordsPositionAndMarksReadOnLast() {
+        let (reader, library) = makeReaderFixture()
+        reader.startSession(mangaId: "m1", title: "T", coverURL: "c", chapters: [readerChapter("a", "1")], startAt: "a")
+        reader.installPages(["p0", "p1", "p2"], resumeAt: nil)
+
+        reader.pageBecameVisible(1)
+        #expect(reader.currentPage == 1)
+        #expect(library.entry(for: "m1")?.lastReadPage == 1)
+        #expect(library.entry(for: "m1")?.readChapterIds.isEmpty == true)
+
+        reader.pageBecameVisible(2)
+        #expect(library.entry(for: "m1")?.readChapterIds == ["a"])
+    }
+
+    @MainActor
+    @Test func jumpToPageClampsAndMarksLastRead() {
+        let (reader, library) = makeReaderFixture()
+        reader.startSession(mangaId: "m1", title: "T", coverURL: "c", chapters: [readerChapter("a", "1")], startAt: "a")
+        reader.installPages(["p0", "p1", "p2"], resumeAt: nil)
+
+        reader.jumpToPage(999)
+        #expect(reader.currentPage == 2)
+        #expect(library.entry(for: "m1")?.readChapterIds == ["a"])
+
+        reader.jumpToPage(0)
+        #expect(reader.currentPage == 0)
+    }
+
+    @MainActor
+    @Test func stepAdvancesByModeStride() {
+        let (reader, _) = makeReaderFixture()
+        reader.startSession(mangaId: "m1", title: "T", coverURL: "c", chapters: [readerChapter("a", "1")], startAt: "a")
+        reader.installPages(["p0", "p1", "p2", "p3"], resumeAt: nil)
+
+        reader.pageMode = .single
+        reader.step(forward: true)
+        #expect(reader.currentPage == 1)
+        reader.step(forward: false)
+        #expect(reader.currentPage == 0)
+
+        reader.pageMode = .double
+        reader.step(forward: true)
+        #expect(reader.currentPage == 2)
+    }
+
+    @MainActor
+    @Test func stepWorksInScrollModes() {
+        let (reader, _) = makeReaderFixture()
+        reader.startSession(
+            mangaId: "m1", title: "T", coverURL: "c",
+            chapters: [readerChapter("a", "1"), readerChapter("b", "2")],
+            startAt: "a"
+        )
+        reader.installPages(["p0", "p1"], resumeAt: nil)
+
+        reader.pageMode = .verticalScroll
+        reader.step(forward: true)
+        #expect(reader.currentPage == 1)
+
+        reader.step(forward: true)
+        #expect(reader.chapterIndex == 1)
+
+        reader.installPages(["c0", "c1"], resumeAt: nil)
+        #expect(reader.currentPage == 0)
+
+        reader.step(forward: false)
+        #expect(reader.chapterIndex == 0)
+    }
+
+
+    @MainActor
+    @Test func installPagesClampsResume() {
+        let (reader, _) = makeReaderFixture()
+        reader.startSession(mangaId: "m1", title: "T", coverURL: "c", chapters: [readerChapter("a", "1")], startAt: "a")
+        reader.installPages(["p0", "p1"], resumeAt: 5)
+        #expect(reader.currentPage == 1)
+    }
+
+    @MainActor
+    @Test func closeResetsState() {
+        let (reader, _) = makeReaderFixture()
+        reader.startSession(mangaId: "m1", title: "T", coverURL: "c", chapters: [readerChapter("a", "1")], startAt: "a")
+        reader.installPages(["p0"], resumeAt: nil)
+        reader.close()
+        #expect(!reader.isOpen)
+        #expect(reader.pageURLs.isEmpty)
+    }
+}
+
+@MainActor
+private func makeInMemoryRepo() -> SwiftDataLibraryRepository {
+    let container = try! ModelContainer(
+        for: LibraryTitle.self,
+        configurations: ModelConfiguration(isStoredInMemoryOnly: true)
+    )
+    return SwiftDataLibraryRepository(container: container)
+}
+
+@Suite("Library persistence")
+struct LibraryPersistenceTests {
+    @MainActor
+    @Test func upsertRoundTrip() {
+        let repo = makeInMemoryRepo()
+        let date = Date(timeIntervalSince1970: 1000)
+        repo.upsert(LibraryEntry(
+            mangaId: "m1", title: "T", coverUrl: "c",
+            knownChapterIds: ["a", "b"], readChapterIds: ["a"],
+            latestChapterNumber: 10, lastReadAt: date, lastReadChapterId: "a", lastReadPage: 5
+        ))
+        let all = repo.fetchAll()
+        #expect(all.count == 1)
+        let e = all[0]
+        #expect(e.mangaId == "m1")
+        #expect(e.knownChapterIds.sorted() == ["a", "b"])
+        #expect(e.readChapterIds == ["a"])
+        #expect(e.latestChapterNumber == 10)
+        #expect(e.lastReadAt == date)
+        #expect(e.lastReadChapterId == "a")
+        #expect(e.lastReadPage == 5)
+    }
+
+    @MainActor
+    @Test func upsertIsUniqueByMangaId() {
+        let repo = makeInMemoryRepo()
+        repo.upsert(LibraryEntry(mangaId: "m1", title: "First", coverUrl: "c", knownChapterIds: ["a"]))
+        repo.upsert(LibraryEntry(mangaId: "m1", title: "Second", coverUrl: "c2", knownChapterIds: ["a", "b"]))
+        let all = repo.fetchAll()
+        #expect(all.count == 1)
+        #expect(all[0].title == "Second")
+        #expect(all[0].knownChapterIds.sorted() == ["a", "b"])
+    }
+}
+
+@Suite("Library migration")
+struct LibraryMigrationTests {
+    private func writeLegacyFile() -> URL {
+        let url = FileManager.default.temporaryDirectory
+            .appendingPathComponent("\(UUID().uuidString).json")
+        let json = """
+        {"version":1,"titles":[{"mangaId":"m1","title":"Legacy","coverUrl":"c","knownChapterIds":["a","b"]}]}
+        """
+        try! Data(json.utf8).write(to: url)
+        return url
+    }
+
+    @MainActor
+    @Test func importsLegacyEntriesIntoEmptyStore() {
+        let url = writeLegacyFile()
+        defer { try? FileManager.default.removeItem(at: url) }
+        let repo = makeInMemoryRepo()
+        LibraryMigrator.migrateIfNeeded(repository: repo, legacy: LegacyJSONLibraryStore(url: url))
+        let all = repo.fetchAll()
+        #expect(all.count == 1)
+        #expect(all[0].mangaId == "m1")
+        #expect(all[0].title == "Legacy")
+        #expect(all[0].readChapterIds.isEmpty)
+    }
+
+    @MainActor
+    @Test func migrationIsIdempotent() {
+        let url = writeLegacyFile()
+        defer { try? FileManager.default.removeItem(at: url) }
+        let repo = makeInMemoryRepo()
+        let legacy = LegacyJSONLibraryStore(url: url)
+        LibraryMigrator.migrateIfNeeded(repository: repo, legacy: legacy)
+        LibraryMigrator.migrateIfNeeded(repository: repo, legacy: legacy)
+        #expect(repo.fetchAll().count == 1)
+    }
+
+    @MainActor
+    @Test func noOpWhenStoreNotEmpty() {
+        let url = writeLegacyFile()
+        defer { try? FileManager.default.removeItem(at: url) }
+        let repo = makeInMemoryRepo()
+        repo.upsert(LibraryEntry(mangaId: "existing", title: "Existing", coverUrl: "c", knownChapterIds: []))
+        LibraryMigrator.migrateIfNeeded(repository: repo, legacy: LegacyJSONLibraryStore(url: url))
+        let ids = repo.fetchAll().map(\.mangaId).sorted()
+        #expect(ids == ["existing"])
+    }
+
+    @Test func noOpWhenLegacyFileMissing() {
+        let url = FileManager.default.temporaryDirectory
+            .appendingPathComponent("\(UUID().uuidString).json")
+        #expect(LegacyJSONLibraryStore(url: url).load().isEmpty)
+        #expect(LegacyJSONLibraryStore(url: url).fileExists() == false)
+    }
+}
+
+@Suite("Library progress")
+struct LibraryProgressTests {
+    private func entry(read: Int, latest: Double?, lastReadAt: Date? = nil, title: String = "T") -> LibraryEntry {
+        LibraryEntry(
+            mangaId: UUID().uuidString, title: title, coverUrl: "",
+            knownChapterIds: [], readChapterIds: (0..<read).map { "\($0)" },
+            latestChapterNumber: latest, lastReadAt: lastReadAt
+        )
+    }
+
+    @Test func fractionMath() {
+        #expect(LibraryProgress.fraction(readCount: 271, latest: 271) == 1)
+        #expect(LibraryProgress.fraction(readCount: 0, latest: 271) == 0)
+        #expect(abs(LibraryProgress.fraction(readCount: 45, latest: 168) - 0.2678) < 0.001)
+        #expect(LibraryProgress.fraction(readCount: 5, latest: nil) == 1)
+        #expect(LibraryProgress.fraction(readCount: 0, latest: nil) == 0)
+        #expect(LibraryProgress.fraction(readCount: 300, latest: 271) == 1)
+    }
+
+    @Test func filterClassification() {
+        #expect(LibraryProgress.matches(entry(read: 0, latest: 100), .unread))
+        #expect(!LibraryProgress.matches(entry(read: 5, latest: 100), .unread))
+        #expect(LibraryProgress.matches(entry(read: 100, latest: 100), .completed))
+        #expect(LibraryProgress.matches(entry(read: 5, latest: 100), .reading))
+        #expect(!LibraryProgress.matches(entry(read: 100, latest: 100), .reading))
+        #expect(LibraryProgress.matches(entry(read: 0, latest: 100), .all))
+    }
+
+    @Test func sortByProgressDescending() {
+        let low = entry(read: 10, latest: 100, title: "Low")
+        let high = entry(read: 90, latest: 100, title: "High")
+        let result = LibraryProgress.sorted([low, high], by: .progress)
+        #expect(result.map(\.title) == ["High", "Low"])
+    }
+
+    @Test func sortByRecentPutsNilLast() {
+        let recent = entry(read: 1, latest: 10, lastReadAt: Date(timeIntervalSince1970: 2000), title: "Recent")
+        let never = entry(read: 1, latest: 10, lastReadAt: nil, title: "Never")
+        let result = LibraryProgress.sorted([never, recent], by: .recent)
+        #expect(result.map(\.title) == ["Recent", "Never"])
+    }
+
+    @Test func sortByUnreadFirst() {
+        let read = entry(read: 5, latest: 10, title: "Read")
+        let unread = entry(read: 0, latest: 10, title: "Unread")
+        let result = LibraryProgress.sorted([read, unread], by: .unread)
+        #expect(result.map(\.title) == ["Unread", "Read"])
     }
 }

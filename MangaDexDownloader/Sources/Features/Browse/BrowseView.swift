@@ -2,11 +2,10 @@ import SwiftUI
 
 struct BrowseView: View {
     @Environment(AppModel.self) private var model
-    @State private var path: [String] = []
 
     var body: some View {
         @Bindable var browse = model.browse
-        NavigationStack(path: $path) {
+        NavigationStack(path: $browse.navigationPath) {
             ScrollView {
                 content(browse)
                     .padding(24)
@@ -135,7 +134,7 @@ struct BrowseView: View {
 
     private func open(_ id: String, _ browse: BrowseModel) {
         browse.openManga(id)
-        path.append(id)
+        browse.navigationPath.append(id)
     }
 }
 
@@ -253,28 +252,52 @@ struct MangaCardView: View {
     }
 }
 
+nonisolated(unsafe) private let coverMemoryCache = NSCache<NSString, NSImage>()
+
 struct CoverImage: View {
     let url: String
     var aspectRatio: CGFloat = 2.0 / 3.0
+    @State private var image: NSImage?
+    @State private var failed = false
+
+    init(url: String, aspectRatio: CGFloat = 2.0 / 3.0) {
+        self.url = url
+        self.aspectRatio = aspectRatio
+        _image = State(initialValue: coverMemoryCache.object(forKey: url as NSString))
+    }
 
     var body: some View {
         Color.clear
             .aspectRatio(aspectRatio, contentMode: .fit)
             .overlay {
-                AsyncImage(url: URL(string: url)) { phase in
-                    switch phase {
-                    case let .success(image):
-                        image.resizable().scaledToFill()
-                    case .failure:
-                        placeholder(systemImage: "photo")
-                    case .empty:
-                        placeholder(systemImage: nil)
-                    @unknown default:
-                        placeholder(systemImage: "photo")
-                    }
+                if let image {
+                    Image(nsImage: image).resizable().scaledToFill()
+                } else if failed {
+                    placeholder(systemImage: "photo")
+                } else {
+                    placeholder(systemImage: nil)
                 }
             }
             .clipped()
+            .task(id: url) { await load() }
+    }
+
+    private func load() async {
+        guard image == nil else { return }
+        guard !url.isEmpty, let requestURL = URL(string: url) else { failed = true; return }
+        if let cached = coverMemoryCache.object(forKey: url as NSString) {
+            image = cached
+            return
+        }
+        do {
+            let (data, _) = try await URLSession.shared.data(from: requestURL)
+            guard let loaded = NSImage(data: data) else { failed = true; return }
+            coverMemoryCache.setObject(loaded, forKey: url as NSString)
+            image = loaded
+            failed = false
+        } catch {
+            failed = true
+        }
     }
 
     @ViewBuilder

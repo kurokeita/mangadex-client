@@ -50,15 +50,45 @@ struct SettingsView: View {
                     SettingRow("Image folder") {
                         Toggle("", isOn: $settings.outputFolder).labelsHidden()
                     }
+                }
+
+                SettingsIsland(title: "Reader") {
+                    SettingRow("Page layout") {
+                        Picker("Page layout", selection: $settings.readerPageMode) {
+                            ForEach(ReaderPageMode.allCases) { mode in
+                                Text(mode.title).tag(mode)
+                            }
+                        }
+                        .labelsHidden()
+                        .fixedSize()
+                    }
                     Divider()
-                    SettingRow("Data saver (smaller images)") {
-                        Toggle("", isOn: $settings.dataSaver).labelsHidden()
+                    SettingRow("Fit mode") {
+                        Picker("Fit mode", selection: $settings.readerFitMode) {
+                            ForEach(ReaderFitMode.allCases) { mode in
+                                Text(mode.title).tag(mode)
+                            }
+                        }
+                        .labelsHidden()
+                        .fixedSize()
+                    }
+                    Divider()
+                    SettingRow("Right-to-Left (RTL)") {
+                        Toggle("", isOn: $settings.readerIsRTL).labelsHidden()
+                    }
+                    Divider()
+                    SettingRow("Show progress bar") {
+                        Toggle("", isOn: $settings.readerShowProgressBar).labelsHidden()
                     }
                 }
 
                 SettingsIsland(title: "Content") {
                     SettingRow("Show NSFW content in search") {
                         Toggle("", isOn: $settings.showNSFW).labelsHidden()
+                    }
+                    Divider()
+                    SettingRow("Preferred languages") {
+                        LanguagePicker(selected: $settings.contentLanguages)
                     }
                 }
 
@@ -147,6 +177,69 @@ private struct SettingRow<Control: View>: View {
             Spacer(minLength: 12)
             control
         }
+    }
+}
+
+private struct LanguagePicker: View {
+    @Binding var selected: [String]
+    @State private var showPopover = false
+
+    var body: some View {
+        Button {
+            showPopover.toggle()
+        } label: {
+            HStack(spacing: 6) {
+                Text(summary).lineLimit(1)
+                Image(systemName: "chevron.up.chevron.down")
+                    .font(.system(size: 10, weight: .semibold))
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .popover(isPresented: $showPopover, arrowEdge: .bottom) {
+            VStack(spacing: 0) {
+                HStack {
+                    Text("Preferred languages").font(.headline)
+                    Spacer()
+                    Button("All") { selected.removeAll() }
+                        .disabled(selected.isEmpty)
+                }
+                .padding(12)
+                Divider()
+                List {
+                    ForEach(MangaLanguages.all) { language in
+                        Button {
+                            toggle(language.code)
+                        } label: {
+                            HStack {
+                                Text(language.name)
+                                Spacer()
+                                if selected.contains(language.code) {
+                                    Image(systemName: "checkmark").foregroundStyle(Color.accentColor)
+                                }
+                            }
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+                .listStyle(.plain)
+            }
+            .frame(width: 280, height: 380)
+        }
+    }
+
+    private func toggle(_ code: String) {
+        if let index = selected.firstIndex(of: code) {
+            selected.remove(at: index)
+        } else {
+            selected.append(code)
+        }
+    }
+
+    private var summary: String {
+        if selected.isEmpty { return "All languages" }
+        if selected.count <= 2 { return selected.map { MangaLanguages.name(for: $0) }.joined(separator: ", ") }
+        return "\(selected.count) selected"
     }
 }
 

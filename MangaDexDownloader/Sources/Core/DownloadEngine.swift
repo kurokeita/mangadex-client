@@ -7,7 +7,6 @@ struct DownloadOptions: Sendable {
     var overwrite: OverwritePolicy
     var cbz: Bool
     var folder: Bool
-    var dataSaver: Bool
 }
 
 enum TaskStatus: String, Sendable {
@@ -125,14 +124,19 @@ struct DownloadEngine: Sendable {
                 ? OutputWriter.resolveTarget(root.appendingPathComponent(base), policy: policy)
                 : nil
 
-            if (options.cbz && cbzTarget == nil) && (!options.folder || folderTarget == nil) {
+            let cbzInvalid = options.cbz && cbzTarget == nil
+            let folderInvalid = options.folder && folderTarget == nil
+            let cbzHandled = !options.cbz || cbzInvalid
+            let folderHandled = !options.folder || folderInvalid
+
+            if cbzHandled && folderHandled {
                 state.status = .skipped
                 progress(state)
                 return
             }
 
             let server = try await client.getAtHomeServer(chapter.id)
-            let urls = server.pageURLs(dataSaver: options.dataSaver)
+            let urls = server.pageURLs()
             state.pagesTotal = urls.count
             progress(state)
 

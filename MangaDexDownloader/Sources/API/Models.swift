@@ -21,7 +21,7 @@ struct Manga: Identifiable, Hashable, Sendable {
     let coverFileName: String?
 }
 
-struct Chapter: Identifiable, Hashable, Sendable {
+struct Chapter: Identifiable, Hashable, Sendable, Codable {
     let id: String
     let volume: String?
     let chapter: String?

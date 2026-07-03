@@ -127,7 +127,8 @@ final class MangaDexClient: Sendable {
         status: String? = nil,
         limit: Int = 20,
         offset: Int = 0,
-        includeNSFW: Bool = true
+        includeNSFW: Bool = true,
+        languages: [String] = []
     ) async throws -> [Manga] {
         var query = [
             URLQueryItem(name: "limit", value: String(limit)),
@@ -137,6 +138,7 @@ final class MangaDexClient: Sendable {
         ]
         if let title, !title.isEmpty { query.append(URLQueryItem(name: "title", value: title)) }
         if let status, !status.isEmpty { query.append(URLQueryItem(name: "status[]", value: status)) }
+        query += languages.map { URLQueryItem(name: "availableTranslatedLanguage[]", value: $0) }
         query += order.queryItems
         query += Self.contentRatings(includeNSFW: includeNSFW).map {
             URLQueryItem(name: "contentRating[]", value: $0)

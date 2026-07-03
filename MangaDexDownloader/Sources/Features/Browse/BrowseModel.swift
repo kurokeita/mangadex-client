@@ -20,9 +20,12 @@ struct MangaCard: Identifiable, Sendable {
 struct ChapterRow: Identifiable, Sendable {
     let id: String
     let label: String
+    let volume: String?
     let language: String
     let pages: Int
     let external: Bool
+    let downloaded: Bool
+    let queued: Bool
 }
 
 struct LanguageFilter: Identifiable, Sendable {
@@ -95,6 +98,7 @@ final class BrowseModel {
     var searchText = ""
     var statusFilter = ""
     var sortOrder: SearchSort = .relevance
+    var navigationPath: [String] = []
     private(set) var mode: BrowseMode = .landing
     private(set) var results: [MangaCard] = []
     private(set) var searchBusy = false
@@ -128,22 +132,57 @@ final class BrowseModel {
     @ObservationIgnored private let queue: DownloadQueue
     @ObservationIgnored private let library: LibraryModel
     @ObservationIgnored private let settings: SettingsStore
+    @ObservationIgnored private let filterStore: ChapterFilterStore
+    @ObservationIgnored private let detailCache: DetailCacheStore
     @ObservationIgnored private let page = 20
     @ObservationIgnored private var query = ""
     @ObservationIgnored private var offset = 0
     @ObservationIgnored private var sectionOffset = 0
-    @ObservationIgnored private var mangaId = ""
+    private(set) var mangaId = ""
     @ObservationIgnored private var allChapters: [Chapter] = []
     @ObservationIgnored private var languageCodes: [String] = []
     @ObservationIgnored private var groupPairs: [(id: String, name: String)] = []
     @ObservationIgnored private var languageFilter: Set<String> = []
     @ObservationIgnored private var groupFilter: Set<String> = []
+    @ObservationIgnored private var queueSignature: [String: TaskStatus] = [:]
 
-    init(client: MangaDexClient, queue: DownloadQueue, library: LibraryModel, settings: SettingsStore) {
+    init(client: MangaDexClient, queue: DownloadQueue, library: LibraryModel, settings: SettingsStore, filterStore: ChapterFilterStore = ChapterFilterStore(), detailCache: DetailCacheStore = DetailCacheStore()) {
         self.client = client
         self.queue = queue
         self.library = library
         self.settings = settings
+        self.filterStore = filterStore
+        self.detailCache = detailCache
+        observeQueue()
+    }
+
+    // Rebuild `chapters` on queue status changes: SwiftUI's implicit tracking of
+    // `queue.tasks` in the nested chapter marker is unreliable, and the derived
+    // `downloaded`/`queued` flags are otherwise never refreshed after downloads.
+    private func observeQueue() {
+        withObservationTracking {
+            _ = queue.tasks
+        } onChange: {
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                self.observeQueue()
+                self.refreshFromQueue()
+            }
+        }
+    }
+
+    private func refreshFromQueue() {
+        // Match the marker's `.last`-wins lookup: keep the newest task per chapter.
+        let signature = Dictionary(
+            queue.tasks.map { ($0.chapterId, $0.status) },
+            uniquingKeysWith: { _, newest in newest }
+        )
+        // `queue.tasks` fires on every per-page progress tick; only rebuild when a
+        // chapter's status changed, avoiding a `fileExists` storm during downloads.
+        guard signature != queueSignature else { return }
+        queueSignature = signature
+        guard !allChapters.isEmpty else { return }
+        applyFilter()
     }
 
     func search(_ text: String) {
@@ -227,24 +266,56 @@ final class BrowseModel {
         mode = .landing
     }
 
-    func openManga(_ id: String) {
+    func openManga(_ id: String, fromLibrary: Bool = false) {
         mangaId = id
+        mangaTitle = ""
+        mangaStatus = ""
+        mangaDescription = ""
+        mangaCoverURL = ""
+        allChapters = []
+        chapters = []
+        languageCodes = []
+        groupPairs = []
+        languages = []
+        groups = []
+        languageFilter = []
+        groupFilter = []
+        error = ""
+        selectedIds = []
+        if fromLibrary, let snapshot = detailCache.load(id) {
+            applyDetail(id: id, title: snapshot.title, status: snapshot.status,
+                        description: snapshot.description, coverURL: snapshot.coverURL,
+                        chapters: snapshot.chapters)
+            detailBusy = false
+            return
+        }
+        detailBusy = true
+        Task { await runDetail(id) }
+    }
+
+    func clearDetailCache(_ id: String) {
+        detailCache.delete(id)
+    }
+
+    func refreshDetail() {
+        guard !mangaId.isEmpty else { return }
         error = ""
         detailBusy = true
-        selectedIds = []
-        Task { await runDetail(id) }
+        Task { await runDetail(mangaId) }
     }
 
     func toggleLanguage(_ code: String) {
         languageFilter.formSymmetricDifference([code])
         rebuildFilters()
         applyFilter()
+        filterStore.save(mangaId, languages: languageFilter, groups: groupFilter)
     }
 
     func toggleGroup(_ id: String) {
         groupFilter.formSymmetricDifference([id])
         rebuildFilters()
         applyFilter()
+        filterStore.save(mangaId, languages: languageFilter, groups: groupFilter)
     }
 
     func toggleChapter(_ id: String) {
@@ -259,11 +330,23 @@ final class BrowseModel {
         selectedIds = []
     }
 
+    func openInReader(_ reader: ReaderModel, startAt chapterId: String) {
+        guard !mangaId.isEmpty, !allChapters.isEmpty else { return }
+        cacheDetail()
+        let filtered = allChapters.filter(matches)
+        reader.open(mangaId: mangaId, title: mangaTitle, coverURL: mangaCoverURL, chapters: filtered, startAt: chapterId)
+    }
+
     func downloadSelected() {
+        let queued = queuedChapterIds()
         let jobs = allChapters
-            .filter { selectedIds.contains($0.id) && ($0.externalURL ?? "").isEmpty }
+            .filter { selectedIds.contains($0.id) && ($0.externalURL ?? "").isEmpty && !queued.contains($0.id) }
             .map { DownloadJob(id: UUID(), mangaTitle: mangaTitle, chapter: $0) }
-        guard !jobs.isEmpty else { return }
+        guard !jobs.isEmpty else {
+            selectedIds.removeAll()
+            applyFilter()
+            return
+        }
         queue.enqueue(jobs)
         library.record(
             mangaId: mangaId,
@@ -271,6 +354,9 @@ final class BrowseModel {
             coverURL: mangaCoverURL,
             chapterIds: allChapters.map(\.id)
         )
+        cacheDetail()
+        selectedIds.removeAll()
+        applyFilter()
     }
 
     private func runSearch(query: String, offset: Int, append: Bool) async {
@@ -281,7 +367,8 @@ final class BrowseModel {
                 status: statusFilter.isEmpty ? nil : statusFilter,
                 limit: page,
                 offset: offset,
-                includeNSFW: settings.showNSFW
+                includeNSFW: settings.showNSFW,
+                languages: settings.contentLanguages
             )
             let rows = found.map { card($0, size: 256) }
             results = (append ? results + rows : rows).dedupedByID()
@@ -305,7 +392,8 @@ final class BrowseModel {
     private func feed(_ kind: SectionKind) async -> [MangaCard] {
         do {
             let found = try await client.browseManga(
-                order: kind.order, limit: page, includeNSFW: settings.showNSFW
+                order: kind.order, limit: page, includeNSFW: settings.showNSFW,
+                languages: settings.contentLanguages
             )
             return found.map { card($0, size: 256) }.dedupedByID()
         } catch {
@@ -317,7 +405,8 @@ final class BrowseModel {
     private func runSection(kind: SectionKind, offset: Int, append: Bool) async {
         do {
             let found = try await client.browseManga(
-                order: kind.order, limit: page, offset: offset, includeNSFW: settings.showNSFW
+                order: kind.order, limit: page, offset: offset, includeNSFW: settings.showNSFW,
+                languages: settings.contentLanguages
             )
             let rows = found.map { card($0, size: 256) }
             sectionItems = (append ? sectionItems + rows : rows).dedupedByID()
@@ -332,30 +421,53 @@ final class BrowseModel {
         do {
             let manga = try await client.getManga(id)
             let feed = try await client.getMangaFeed(id)
-            mangaId = manga.id
-            mangaTitle = manga.title
-            mangaStatus = manga.status ?? ""
-            mangaDescription = manga.description
-            mangaCoverURL = cover(manga, size: 512)
-            allChapters = feed
-            languageCodes = Set(feed.compactMap { $0.language }).sorted()
-            var seen = Set<String>()
-            var pairs: [(id: String, name: String)] = []
-            for chapter in feed {
-                for (gid, name) in zip(chapter.groupIDs, chapter.groupNames) where !seen.contains(gid) {
-                    seen.insert(gid)
-                    pairs.append((id: gid, name: name))
-                }
-            }
-            groupPairs = pairs.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
-            languageFilter = []
-            groupFilter = []
-            rebuildFilters()
-            applyFilter()
+            applyDetail(id: manga.id, title: manga.title, status: manga.status ?? "",
+                        description: manga.description, coverURL: cover(manga, size: 512), chapters: feed)
+            cacheDetailIfInLibrary()
         } catch {
             self.error = (error as? APIError)?.errorDescription ?? "\(error)"
         }
         detailBusy = false
+    }
+
+    private func applyDetail(id: String, title: String, status: String, description: String, coverURL: String, chapters: [Chapter]) {
+        mangaId = id
+        mangaTitle = title
+        mangaStatus = status
+        mangaDescription = description
+        mangaCoverURL = coverURL
+        allChapters = chapters
+        languageCodes = Set(chapters.compactMap { $0.language }).sorted()
+        var seen = Set<String>()
+        var pairs: [(id: String, name: String)] = []
+        for chapter in chapters {
+            for (gid, name) in zip(chapter.groupIDs, chapter.groupNames) where !seen.contains(gid) {
+                seen.insert(gid)
+                pairs.append((id: gid, name: name))
+            }
+        }
+        groupPairs = pairs.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+        let saved = filterStore.load(id)
+        if filterStore.hasSelection(id) {
+            languageFilter = saved.languages.intersection(Set(languageCodes))
+        } else {
+            languageFilter = Set(settings.contentLanguages).intersection(Set(languageCodes))
+        }
+        groupFilter = saved.groups.intersection(Set(groupPairs.map(\.id)))
+        rebuildFilters()
+        applyFilter()
+    }
+
+    private func cacheDetail() {
+        guard !mangaId.isEmpty, !allChapters.isEmpty else { return }
+        detailCache.save(mangaId, DetailSnapshot(title: mangaTitle, status: mangaStatus,
+                                                 description: mangaDescription, coverURL: mangaCoverURL,
+                                                 chapters: allChapters))
+    }
+
+    private func cacheDetailIfInLibrary() {
+        guard library.entry(for: mangaId) != nil else { return }
+        cacheDetail()
     }
 
     private func matches(_ chapter: Chapter) -> Bool {
@@ -365,9 +477,30 @@ final class BrowseModel {
     }
 
     private func applyFilter() {
-        chapters = allChapters.filter(matches).map(chapterRow)
+        let downloaded = downloadedNames()
+        let queuedIds = queuedChapterIds()
+        chapters = allChapters.filter(matches).map { chapterRow($0, downloaded: downloaded, queuedIds: queuedIds) }
         let valid = Set(chapters.map(\.id))
         selectedIds.formIntersection(valid)
+    }
+
+    // One directory read instead of two fileExists per chapter: a large chapter
+    // list otherwise fires hundreds of synchronous stat calls on the main thread.
+    private func downloadedNames() -> Set<String> {
+        let root = URL(fileURLWithPath: settings.destination)
+            .appendingPathComponent(Naming.seriesDirname(mangaTitle))
+        return Set((try? FileManager.default.contentsOfDirectory(atPath: root.path)) ?? [])
+    }
+
+    private func queuedChapterIds() -> Set<String> {
+        Set(queue.tasks
+            .filter { $0.status != .done && $0.status != .failed && $0.status != .cancelled && $0.status != .skipped }
+            .map(\.chapterId))
+    }
+
+    private func isDownloaded(_ chapter: Chapter, in names: Set<String>) -> Bool {
+        let base = Naming.chapterBasename(chapter)
+        return names.contains("\(base).cbz") || names.contains(base)
     }
 
     private func rebuildFilters() {
@@ -384,15 +517,47 @@ final class BrowseModel {
         MangaCard(id: manga.id, title: manga.title, author: manga.author, status: manga.status ?? "", coverURL: cover(manga, size: size))
     }
 
-    private func chapterRow(_ chapter: Chapter) -> ChapterRow {
+    private func chapterRow(_ chapter: Chapter, downloaded: Set<String>, queuedIds: Set<String>) -> ChapterRow {
         ChapterRow(
             id: chapter.id,
             label: label(chapter),
+            volume: chapter.volume,
             language: chapter.language ?? "",
             pages: chapter.pages ?? 0,
-            external: !(chapter.externalURL ?? "").isEmpty
+            external: !(chapter.externalURL ?? "").isEmpty,
+            downloaded: isDownloaded(chapter, in: downloaded),
+            queued: queuedIds.contains(chapter.id)
         )
     }
+
+    func deleteSelected() {
+        deleteChapters(ids: selectedIds)
+        selectedIds.removeAll()
+        applyFilter()
+    }
+
+    func deleteAllDownloaded() {
+        let names = downloadedNames()
+        let downloadedIds = Set(allChapters.filter { isDownloaded($0, in: names) }.map(\.id))
+        deleteChapters(ids: downloadedIds)
+        applyFilter()
+    }
+
+    private func deleteChapters(ids: Set<String>) {
+        let root = URL(fileURLWithPath: settings.destination)
+            .appendingPathComponent(Naming.seriesDirname(mangaTitle))
+        let fm = FileManager.default
+        
+        for chapter in allChapters where ids.contains(chapter.id) {
+            let base = Naming.chapterBasename(chapter)
+            let cbzURL = root.appendingPathComponent("\(base).cbz")
+            let folderURL = root.appendingPathComponent(base)
+            
+            try? fm.removeItem(at: cbzURL)
+            try? fm.removeItem(at: folderURL)
+        }
+    }
+
 
     private func label(_ chapter: Chapter) -> String {
         var parts: [String] = []

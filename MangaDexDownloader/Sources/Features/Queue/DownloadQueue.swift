@@ -3,6 +3,7 @@ import Observation
 
 struct DownloadTaskVM: Identifiable, Sendable {
     let id: UUID
+    let chapterId: String
     let title: String
     var status: TaskStatus
     var pagesDone: Int
@@ -42,6 +43,7 @@ final class DownloadQueue {
             tasks.append(
                 DownloadTaskVM(
                     id: job.id,
+                    chapterId: job.chapter.id,
                     title: "\(job.mangaTitle) — \(Naming.chapterBasename(job.chapter))",
                     status: .pending,
                     pagesDone: 0,

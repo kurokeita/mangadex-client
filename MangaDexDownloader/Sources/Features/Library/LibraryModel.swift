@@ -6,7 +6,10 @@ struct LibraryRow: Identifiable, Sendable {
     let title: String
     let coverURL: String
     let chapterCount: Int
+    let readCount: Int
+    let latestChapterNumber: Double?
     let newCount: Int
+    let lastReadAt: Date?
 }
 
 @MainActor
@@ -15,6 +18,9 @@ final class LibraryModel {
     private(set) var titles: [LibraryRow] = []
     private(set) var busy = false
     private(set) var error = ""
+    var filter: LibraryFilter = .all { didSet { reload() } }
+    var sort: LibrarySort = .recent { didSet { reload() } }
+    var navigationPath: [String] = []
 
     @ObservationIgnored private let client: MangaDexClient
     @ObservationIgnored private let queue: DownloadQueue
@@ -27,7 +33,7 @@ final class LibraryModel {
         self.client = client
         self.queue = queue
         self.repository = repository
-        for entry in repository.load() {
+        for entry in repository.fetchAll() {
             entries[entry.mangaId] = entry
         }
         reload()
@@ -35,16 +41,66 @@ final class LibraryModel {
 
     func record(mangaId: String, title: String, coverURL: String, chapterIds: [String]) {
         guard !mangaId.isEmpty else { return }
-        var known = Set(entries[mangaId]?.knownChapterIds ?? [])
+        var entry = entries[mangaId] ?? LibraryEntry(mangaId: mangaId, title: title, coverUrl: coverURL, knownChapterIds: [])
+        var known = Set(entry.knownChapterIds)
         known.formUnion(chapterIds)
-        entries[mangaId] = LibraryEntry(
+        entry = LibraryEntry(
             mangaId: mangaId,
             title: title,
             coverUrl: coverURL,
-            knownChapterIds: Array(known)
+            knownChapterIds: Array(known),
+            readChapterIds: entry.readChapterIds,
+            latestChapterNumber: entry.latestChapterNumber,
+            lastReadAt: entry.lastReadAt,
+            lastReadChapterId: entry.lastReadChapterId,
+            lastReadPage: entry.lastReadPage,
+            readPositions: entry.readPositions
         )
-        persist()
+        store(entry)
+    }
+
+    func recordOnOpen(mangaId: String, title: String, coverURL: String) {
+        guard !mangaId.isEmpty, entries[mangaId] == nil else { return }
+        store(LibraryEntry(mangaId: mangaId, title: title, coverUrl: coverURL, knownChapterIds: []))
+    }
+
+    func entry(for mangaId: String) -> LibraryEntry? {
+        entries[mangaId]
+    }
+
+    func resetProgress(_ mangaId: String) {
+        guard var entry = entries[mangaId] else { return }
+        entry.readChapterIds = []
+        entry.readPositions = [:]
+        entry.lastReadChapterId = nil
+        entry.lastReadPage = nil
+        entry.lastReadAt = nil
+        store(entry)
+    }
+
+    func remove(_ mangaId: String) {
+        entries[mangaId] = nil
+        newChapters[mangaId] = nil
+        repository.delete(mangaId)
         reload()
+    }
+
+    func markChapterRead(mangaId: String, chapterId: String) {
+        guard var entry = entries[mangaId] else { return }
+        var read = Set(entry.readChapterIds)
+        read.insert(chapterId)
+        entry.readChapterIds = Array(read)
+        entry.lastReadAt = Date()
+        store(entry)
+    }
+
+    func recordReadPosition(mangaId: String, chapterId: String, page: Int) {
+        guard var entry = entries[mangaId] else { return }
+        entry.lastReadChapterId = chapterId
+        entry.lastReadPage = page
+        entry.readPositions[chapterId] = page
+        entry.lastReadAt = Date()
+        store(entry)
     }
 
     func checkAll() {
@@ -57,22 +113,21 @@ final class LibraryModel {
 
     func queueNew(_ mangaId: String) {
         guard let chapters = newChapters[mangaId], !chapters.isEmpty else { return }
-        let entry = entries[mangaId]
-        let title = entry?.title ?? ""
+        guard var entry = entries[mangaId] else { return }
         let jobs = chapters
             .filter { ($0.externalURL ?? "").isEmpty }
-            .map { DownloadJob(id: UUID(), mangaTitle: title, chapter: $0) }
+            .map { DownloadJob(id: UUID(), mangaTitle: entry.title, chapter: $0) }
         if !jobs.isEmpty { queue.enqueue(jobs) }
-        var known = Set(entry?.knownChapterIds ?? [])
+        var known = Set(entry.knownChapterIds)
         known.formUnion(chapters.map(\.id))
-        entries[mangaId] = LibraryEntry(
-            mangaId: mangaId,
-            title: title,
-            coverUrl: entry?.coverUrl ?? "",
-            knownChapterIds: Array(known)
-        )
+        entry.knownChapterIds = Array(known)
         newChapters[mangaId] = []
-        persist()
+        store(entry)
+    }
+
+    private func store(_ entry: LibraryEntry) {
+        entries[entry.mangaId] = entry
+        repository.upsert(entry)
         reload()
     }
 
@@ -94,27 +149,30 @@ final class LibraryModel {
             let feed = try await client.getMangaFeed(mangaId)
             let fresh = feed.filter { !known.contains($0.id) }
             newChapters[mangaId] = fresh
+            if var entry = entries[mangaId] {
+                entry.latestChapterNumber = feed.compactMap { Double($0.chapter ?? "") }.max()
+                entries[mangaId] = entry
+                repository.upsert(entry)
+            }
             reload()
         } catch {
             self.error = (error as? APIError)?.errorDescription ?? "\(error)"
         }
     }
 
-    private func persist() {
-        repository.save(Array(entries.values))
-    }
-
     private func reload() {
-        titles = entries.values
-            .map { entry in
-                LibraryRow(
-                    id: entry.mangaId,
-                    title: entry.title,
-                    coverURL: entry.coverUrl,
-                    chapterCount: entry.knownChapterIds.count,
-                    newCount: newChapters[entry.mangaId]?.count ?? 0
-                )
-            }
-            .sorted { $0.title.localizedCaseInsensitiveCompare($1.title) == .orderedAscending }
+        let matched = entries.values.filter { LibraryProgress.matches($0, filter) }
+        titles = LibraryProgress.sorted(matched, by: sort).map { entry in
+            LibraryRow(
+                id: entry.mangaId,
+                title: entry.title,
+                coverURL: entry.coverUrl,
+                chapterCount: entry.knownChapterIds.count,
+                readCount: entry.readChapterIds.count,
+                latestChapterNumber: entry.latestChapterNumber,
+                newCount: newChapters[entry.mangaId]?.count ?? 0,
+                lastReadAt: entry.lastReadAt
+            )
+        }
     }
 }
