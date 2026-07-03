@@ -25,6 +25,7 @@ final class DownloadQueue {
     @ObservationIgnored private let client: MangaDexClient
     @ObservationIgnored private let settings: SettingsStore
     @ObservationIgnored private var jobs: [UUID: DownloadJob] = [:]
+    @ObservationIgnored private var taskIndex: [UUID: Int] = [:]
     @ObservationIgnored private var pauseGate = PauseGate()
     @ObservationIgnored private var engineTask: Task<Void, Never>?
     @ObservationIgnored private var cancelled = false
@@ -40,6 +41,7 @@ final class DownloadQueue {
         guard !newJobs.isEmpty else { return }
         for job in newJobs {
             jobs[job.id] = job
+            taskIndex[job.id] = tasks.count
             tasks.append(
                 DownloadTaskVM(
                     id: job.id,
@@ -126,7 +128,7 @@ final class DownloadQueue {
     }
 
     private func apply(_ progress: TaskProgress) {
-        guard let index = tasks.firstIndex(where: { $0.id == progress.id }) else { return }
+        guard let index = taskIndex[progress.id] else { return }
         tasks[index].status = progress.status
         tasks[index].pagesDone = progress.pagesDone
         tasks[index].pagesTotal = progress.pagesTotal

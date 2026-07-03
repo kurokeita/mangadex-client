@@ -14,13 +14,6 @@ struct SettingsView: View {
                         Button("Browse") { showingImporter = true }
                     }
                     Divider()
-                    SettingRow("Max concurrent downloads") {
-                        StepperField(
-                            value: $settings.maxConcurrentDownloads,
-                            range: SettingsStore.concurrencyRange
-                        )
-                    }
-                    Divider()
                     SettingRow("Delay between pages") {
                         StepperField(
                             value: $settings.delayMs,

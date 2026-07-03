@@ -34,7 +34,7 @@ actor ReaderPageLoader {
             return localURLs
         }
         
-        return try await client.pageURLs(chapter.id)
+        return try await client.pageURLs(chapter.id, priority: .interactive)
     }
 
     private func extractOrLocateLocalChapter(chapter: Chapter, mangaTitle: String, destinationURL: URL) -> [String]? {

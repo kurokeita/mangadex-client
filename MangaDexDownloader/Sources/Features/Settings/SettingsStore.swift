@@ -4,11 +4,10 @@ import Observation
 @MainActor
 @Observable
 final class SettingsStore {
-    static let concurrencyRange = 1...20
     static let delayRange = 0...5000
+    static let concurrentDownloads = 4
 
     enum Defaults {
-        static let maxConcurrentDownloads = 4
         static let delayMs = 300
         static let overwritePolicy = OverwritePolicy.skip
         static let outputCbz = false
@@ -23,7 +22,6 @@ final class SettingsStore {
     }
 
     private enum Keys {
-        static let threads = "maxConcurrentDownloads"
         static let delay = "delayMs"
         static let destination = "destination"
         static let overwrite = "overwritePolicy"
@@ -38,14 +36,6 @@ final class SettingsStore {
     }
 
     @ObservationIgnored private let defaults: UserDefaults
-
-    var maxConcurrentDownloads: Int {
-        didSet {
-            let clamped = min(max(maxConcurrentDownloads, Self.concurrencyRange.lowerBound), Self.concurrencyRange.upperBound)
-            if clamped != maxConcurrentDownloads { maxConcurrentDownloads = clamped; return }
-            defaults.set(maxConcurrentDownloads, forKey: Keys.threads)
-        }
-    }
 
     var delayMs: Int {
         didSet {
@@ -110,8 +100,6 @@ final class SettingsStore {
 
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
-        let storedThreads = defaults.object(forKey: Keys.threads) as? Int ?? Defaults.maxConcurrentDownloads
-        maxConcurrentDownloads = min(max(storedThreads, Self.concurrencyRange.lowerBound), Self.concurrencyRange.upperBound)
         let storedDelay = defaults.object(forKey: Keys.delay) as? Int ?? Defaults.delayMs
         delayMs = min(max(storedDelay, Self.delayRange.lowerBound), Self.delayRange.upperBound)
         destination = defaults.string(forKey: Keys.destination) ?? Defaults.destination
@@ -139,7 +127,6 @@ final class SettingsStore {
     }
 
     func resetToDefaults() {
-        maxConcurrentDownloads = Defaults.maxConcurrentDownloads
         delayMs = Defaults.delayMs
         destination = Defaults.destination
         overwritePolicy = Defaults.overwritePolicy
@@ -155,7 +142,7 @@ final class SettingsStore {
 
     var downloadOptions: DownloadOptions {
         DownloadOptions(
-            threads: maxConcurrentDownloads,
+            threads: Self.concurrentDownloads,
             delayMs: delayMs,
             destination: destination,
             overwrite: overwritePolicy,

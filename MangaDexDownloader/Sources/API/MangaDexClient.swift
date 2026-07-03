@@ -23,6 +23,7 @@ final class MangaDexClient: Sendable {
     static let defaultUserAgent =
         "MangaDexDownloader/0.1.0 (+https://github.com/kurokeita/mangadex-downloader)"
     static let defaultRate = 3.0
+    static let atHomeRatePerMinute = 40.0
     static let maxFeedLimit = 500
     static let offsetCap = 10_000
     static let contentRatings = ["safe", "suggestive", "erotica", "pornographic"]
@@ -34,6 +35,7 @@ final class MangaDexClient: Sendable {
 
     private let session: URLSession
     private let limiter: RateLimiter
+    private let atHomeLimiter: RateLimiter
     private let userAgent: String
     private let maxRetries: Int
     private let backoffBase: Double
@@ -47,6 +49,7 @@ final class MangaDexClient: Sendable {
     ) {
         self.userAgent = userAgent
         self.limiter = RateLimiter(ratePerSecond: rate)
+        self.atHomeLimiter = RateLimiter(ratePerSecond: MangaDexClient.atHomeRatePerMinute, window: .seconds(60))
         self.maxRetries = maxRetries
         self.backoffBase = backoffBase
         self.session = session
@@ -71,7 +74,8 @@ final class MangaDexClient: Sendable {
         return errors.compactMap { $0["title"] as? String ?? $0["detail"] as? String }
     }
 
-    private func requestJSON(path: String, query: [URLQueryItem] = []) async throws -> [String: Any] {
+    private func requestJSON(path: String, query: [URLQueryItem] = [], priority: RequestPriority = .background, limiter overrideLimiter: RateLimiter? = nil) async throws -> [String: Any] {
+        let limiter = overrideLimiter ?? self.limiter
         var components = URLComponents(
             url: Self.apiBase.appendingPathComponent(path),
             resolvingAgainstBaseURL: false
@@ -84,7 +88,7 @@ final class MangaDexClient: Sendable {
 
         var lastError: Error?
         for attempt in 0...maxRetries {
-            await limiter.acquire()
+            await limiter.acquire(priority: priority)
             let data: Data
             let response: URLResponse
             do {
@@ -206,13 +210,13 @@ final class MangaDexClient: Sendable {
         return result
     }
 
-    func getAtHomeServer(_ chapterID: String) async throws -> AtHomeServer {
-        let payload = try await requestJSON(path: "/at-home/server/\(chapterID)")
+    func getAtHomeServer(_ chapterID: String, priority: RequestPriority = .background) async throws -> AtHomeServer {
+        let payload = try await requestJSON(path: "/at-home/server/\(chapterID)", priority: priority, limiter: atHomeLimiter)
         return EntityMapper.atHome(payload)
     }
 
-    func pageURLs(_ chapterID: String, dataSaver: Bool = false) async throws -> [String] {
-        try await getAtHomeServer(chapterID).pageURLs(dataSaver: dataSaver)
+    func pageURLs(_ chapterID: String, dataSaver: Bool = false, priority: RequestPriority = .background) async throws -> [String] {
+        try await getAtHomeServer(chapterID, priority: priority).pageURLs(dataSaver: dataSaver)
     }
 
     nonisolated func coverURL(mangaID: String, fileName: String, size: Int? = nil) -> String {
