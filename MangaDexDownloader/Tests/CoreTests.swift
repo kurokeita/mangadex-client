@@ -231,7 +231,6 @@ struct SettingsStoreTests {
         let (store, suiteName, defaults) = makeStore()
         defer { defaults.removePersistentDomain(forName: suiteName) }
 
-        store.maxConcurrentDownloads = 12
         store.delayMs = 1000
         store.destination = "/tmp/custom"
         store.overwritePolicy = .overwrite
@@ -241,21 +240,12 @@ struct SettingsStoreTests {
 
         store.resetToDefaults()
 
-        #expect(store.maxConcurrentDownloads == 4)
         #expect(store.delayMs == 300)
         #expect(store.destination == SettingsStore.defaultDestination())
         #expect(store.overwritePolicy == .skip)
         #expect(store.outputCbz == false)
         #expect(store.outputFolder == true)
         #expect(store.showNSFW == false)
-    }
-
-    @MainActor
-    @Test func clampsConcurrencyToUpperBound() {
-        let (store, suiteName, defaults) = makeStore()
-        defer { defaults.removePersistentDomain(forName: suiteName) }
-        store.maxConcurrentDownloads = 999
-        #expect(store.maxConcurrentDownloads == 20)
     }
 
     @MainActor
@@ -355,7 +345,7 @@ struct ReaderPageLoaderTests {
             pages: 1, externalURL: "https://elsewhere.example", groupIDs: [], groupNames: [], publishedAt: nil
         )
         await #expect(throws: ReaderPageError.self) {
-            _ = try await loader.pageURLs(for: chapter)
+            _ = try await loader.pageURLs(for: chapter, mangaTitle: "Test", destinationURL: URL(fileURLWithPath: "/tmp"))
         }
     }
 }
@@ -405,7 +395,7 @@ private func makeReaderFixture() -> (ReaderModel, LibraryModel) {
     let settings = SettingsStore(defaults: UserDefaults(suiteName: "test.reader.\(UUID().uuidString)")!)
     let queue = DownloadQueue(client: client, settings: settings)
     let library = LibraryModel(client: client, queue: queue, repository: makeInMemoryRepo())
-    let reader = ReaderModel(loader: ReaderPageLoader(client: client), library: library)
+    let reader = ReaderModel(loader: ReaderPageLoader(client: client), library: library, globalSettings: settings)
     return (reader, library)
 }
 
@@ -589,6 +579,32 @@ struct LibraryPersistenceTests {
         #expect(all.count == 1)
         #expect(all[0].title == "Second")
         #expect(all[0].knownChapterIds.sorted() == ["a", "b"])
+    }
+
+    @MainActor
+    @Test func recordReadPositionDefersPersistUntilFlush() {
+        let repo = makeInMemoryRepo()
+        let client = MangaDexClient()
+        let settings = SettingsStore(defaults: UserDefaults(suiteName: "test.debounce.\(UUID().uuidString)")!)
+        let library = LibraryModel(client: client, queue: DownloadQueue(client: client, settings: settings), repository: repo)
+        library.record(mangaId: "m1", title: "T", coverURL: "c", chapterIds: ["a"])
+
+        library.recordReadPosition(mangaId: "m1", chapterId: "a", page: 7)
+        #expect(library.entry(for: "m1")?.lastReadPage == 7)
+        #expect(repo.fetchAll().first?.lastReadPage == nil)
+
+        library.flushReadPosition()
+        #expect(repo.fetchAll().first?.lastReadPage == 7)
+    }
+
+    @MainActor
+    @Test func flushWithNothingPendingIsNoOp() {
+        let repo = makeInMemoryRepo()
+        let client = MangaDexClient()
+        let settings = SettingsStore(defaults: UserDefaults(suiteName: "test.debounce.\(UUID().uuidString)")!)
+        let library = LibraryModel(client: client, queue: DownloadQueue(client: client, settings: settings), repository: repo)
+        library.flushReadPosition()
+        #expect(repo.fetchAll().isEmpty)
     }
 }
 

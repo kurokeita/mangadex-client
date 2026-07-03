@@ -28,6 +28,10 @@ final class LibraryModel {
     @ObservationIgnored private var entries: [String: LibraryEntry] = [:]
     @ObservationIgnored private var newChapters: [String: [Chapter]] = [:]
     @ObservationIgnored private var pending = 0
+    @ObservationIgnored private var pendingWriteId: String?
+    @ObservationIgnored private var writeDebounce: Task<Void, Never>?
+
+    private static let writeDebounceInterval: Duration = .seconds(2)
 
     init(client: MangaDexClient, queue: DownloadQueue, repository: LibraryRepository) {
         self.client = client
@@ -100,7 +104,23 @@ final class LibraryModel {
         entry.lastReadPage = page
         entry.readPositions[chapterId] = page
         entry.lastReadAt = Date()
-        store(entry)
+        entries[mangaId] = entry
+        pendingWriteId = mangaId
+        writeDebounce?.cancel()
+        writeDebounce = Task { [weak self] in
+            try? await Task.sleep(for: Self.writeDebounceInterval)
+            if Task.isCancelled { return }
+            self?.flushReadPosition()
+        }
+    }
+
+    func flushReadPosition() {
+        writeDebounce?.cancel()
+        writeDebounce = nil
+        guard let id = pendingWriteId, let entry = entries[id] else { return }
+        pendingWriteId = nil
+        repository.upsert(entry)
+        reload()
     }
 
     func checkAll() {

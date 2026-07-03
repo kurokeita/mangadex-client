@@ -103,6 +103,7 @@ final class ReaderModel {
     }
 
     func close() {
+        library.flushReadPosition()
         isOpen = false
         pageURLs = []
         chapters = []
@@ -113,6 +114,7 @@ final class ReaderModel {
 
     func openChapter(at index: Int, landOnLastPage: Bool = false) {
         guard chapters.indices.contains(index) else { return }
+        library.flushReadPosition()
         chapterIndex = index
         currentPage = 0
         loadCurrentChapter(landOnLastPage: landOnLastPage)
