@@ -34,6 +34,7 @@ struct TitleDetailView: View {
                     }
                 }
                 chapterControls(browse)
+                chapterFilterPicker(browse)
             }
             .listRowSeparator(.hidden)
             .listRowInsets(EdgeInsets(top: 8, leading: 16, bottom: 8, trailing: 16))
@@ -48,7 +49,7 @@ struct TitleDetailView: View {
                             }
                         }
                     } header: {
-                        volumeHeader(key: group.key, title: group.title, count: group.chapters.count)
+                        volumeHeader(key: group.key, title: group.title, chapters: group.chapters, browse: browse)
                     }
                 }
             } else {
@@ -157,6 +158,22 @@ struct TitleDetailView: View {
         }
     }
 
+    @ViewBuilder
+    private func chapterFilterPicker(_ browse: BrowseModel) -> some View {
+        Picker("Show", selection: Binding(
+            get: { browse.chapterStatusFilter },
+            set: { browse.setChapterStatusFilter($0) }
+        )) {
+            ForEach(ChapterStatusFilter.allCases) { option in
+                if option != .new || browse.isInLibrary {
+                    Text(option.label).tag(option)
+                }
+            }
+        }
+        .pickerStyle(.segmented)
+        .labelsHidden()
+    }
+
     private func getResumeChapter(entry: LibraryEntry, chapters: [ChapterRow]) -> (chapter: ChapterRow, page: Int)? {
         if let lastId = entry.lastReadChapterId,
            let page = entry.lastReadPage,
@@ -225,21 +242,37 @@ struct TitleDetailView: View {
         }
     }
 
-    private func volumeHeader(key: String, title: String, count: Int) -> some View {
+    private func volumeHeader(key: String, title: String, chapters: [ChapterRow], browse: BrowseModel) -> some View {
         let collapsed = collapsedVolumes.contains(key)
-        return Button {
-            if collapsed { collapsedVolumes.remove(key) } else { collapsedVolumes.insert(key) }
-        } label: {
-            HStack {
-                Text(title).font(.headline)
-                Spacer()
-                Text("\(count)").font(.caption).foregroundStyle(.secondary)
-                Image(systemName: collapsed ? "chevron.down" : "chevron.up")
-                    .font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+        let downloadableIds = Set(chapters.filter { !$0.external }.map(\.id))
+        return HStack {
+            Button {
+                if collapsed { collapsedVolumes.remove(key) } else { collapsedVolumes.insert(key) }
+            } label: {
+                HStack {
+                    Text(title).font(.headline)
+                    Spacer()
+                    Text("\(chapters.count)").font(.caption).foregroundStyle(.secondary)
+                    Image(systemName: collapsed ? "chevron.down" : "chevron.up")
+                        .font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                }
+                .contentShape(Rectangle())
             }
-            .contentShape(Rectangle())
+            .buttonStyle(.plain)
+
+            Button {
+                browse.downloadChapters(ids: downloadableIds)
+                withAnimation { showToast = true }
+                DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
+                    withAnimation { showToast = false }
+                }
+            } label: {
+                Image(systemName: "arrow.down.circle")
+            }
+            .buttonStyle(.plain)
+            .disabled(downloadableIds.isEmpty)
+            .help("Download volume")
         }
-        .buttonStyle(.plain)
         .textCase(nil)
         .listRowInsets(EdgeInsets(top: 8, leading: 16, bottom: 4, trailing: 16))
     }
@@ -273,6 +306,8 @@ struct TitleDetailView: View {
                         .frame(maxWidth: .infinity, alignment: .leading)
 
                     Spacer()
+
+                    if chapter.isNew { ChapterNewBadge() }
 
                     ChapterDownloadMarker(chapter: chapter)
 
@@ -340,6 +375,17 @@ struct ParallaxCover: View {
 private extension Comparable {
     func clamped(to range: ClosedRange<Self>) -> Self {
         min(max(self, range.lowerBound), range.upperBound)
+    }
+}
+
+struct ChapterNewBadge: View {
+    var body: some View {
+        Text("NEW")
+            .font(.caption2.weight(.bold))
+            .padding(.horizontal, 6)
+            .padding(.vertical, 2)
+            .background(Color.accentColor, in: Capsule())
+            .foregroundStyle(.white)
     }
 }
 

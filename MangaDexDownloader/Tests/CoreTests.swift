@@ -389,6 +389,40 @@ struct LibraryFilterSortTests {
     }
 }
 
+@Suite("New-chapter tracking")
+struct NewChapterTrackingTests {
+    @MainActor
+    @Test func seedBaselineFillsEmptyEntry() {
+        let lib = makeLibrary()
+        lib.record(mangaId: "m", title: "M", coverURL: "", chapterIds: [])
+        lib.seedBaselineIfEmpty(mangaId: "m", chapterIds: ["c1", "c2"])
+        #expect(Set(lib.entry(for: "m")?.knownChapterIds ?? []) == ["c1", "c2"])
+    }
+
+    @MainActor
+    @Test func seedBaselineSkipsNonEmpty() {
+        let lib = makeLibrary()
+        lib.record(mangaId: "m", title: "M", coverURL: "", chapterIds: ["c1"])
+        lib.seedBaselineIfEmpty(mangaId: "m", chapterIds: ["c1", "c2"])
+        #expect(lib.entry(for: "m")?.knownChapterIds == ["c1"])
+    }
+
+    @MainActor
+    @Test func seedBaselineSkipsMissingEntry() {
+        let lib = makeLibrary()
+        lib.seedBaselineIfEmpty(mangaId: "ghost", chapterIds: ["c1"])
+        #expect(lib.entry(for: "ghost") == nil)
+    }
+
+    @MainActor
+    @Test func readChapterLeavesKnownForClearing() {
+        let lib = makeLibrary()
+        lib.record(mangaId: "m", title: "M", coverURL: "", chapterIds: ["c1"])
+        lib.markChapterRead(mangaId: "m", chapterId: "c1")
+        #expect(lib.entry(for: "m")?.readChapterIds == ["c1"])
+    }
+}
+
 @MainActor
 private func makeReaderFixture() -> (ReaderModel, LibraryModel) {
     let client = MangaDexClient()

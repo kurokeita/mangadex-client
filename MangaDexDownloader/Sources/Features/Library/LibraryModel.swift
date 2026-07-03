@@ -68,6 +68,12 @@ final class LibraryModel {
         store(LibraryEntry(mangaId: mangaId, title: title, coverUrl: coverURL, knownChapterIds: []))
     }
 
+    func seedBaselineIfEmpty(mangaId: String, chapterIds: [String]) {
+        guard var entry = entries[mangaId], entry.knownChapterIds.isEmpty, !chapterIds.isEmpty else { return }
+        entry.knownChapterIds = chapterIds
+        store(entry)
+    }
+
     func entry(for mangaId: String) -> LibraryEntry? {
         entries[mangaId]
     }

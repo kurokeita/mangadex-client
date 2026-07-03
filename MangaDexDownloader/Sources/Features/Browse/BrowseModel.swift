@@ -26,6 +26,7 @@ struct ChapterRow: Identifiable, Sendable {
     let external: Bool
     let downloaded: Bool
     let queued: Bool
+    let isNew: Bool
 }
 
 struct LanguageFilter: Identifiable, Sendable {
@@ -92,6 +93,29 @@ enum BrowseMode: Equatable {
     case section(SectionKind)
 }
 
+enum ChapterStatusFilter: String, CaseIterable, Identifiable {
+    case all, downloaded, notDownloaded, new
+    var id: String { rawValue }
+
+    var label: String {
+        switch self {
+        case .all: "All"
+        case .downloaded: "Downloaded"
+        case .notDownloaded: "Not Downloaded"
+        case .new: "New"
+        }
+    }
+
+    func matches(_ chapter: ChapterRow) -> Bool {
+        switch self {
+        case .all: true
+        case .downloaded: chapter.downloaded
+        case .notDownloaded: !chapter.downloaded
+        case .new: chapter.isNew
+        }
+    }
+}
+
 @MainActor
 @Observable
 final class BrowseModel {
@@ -125,6 +149,9 @@ final class BrowseModel {
     private(set) var languages: [LanguageFilter] = []
     private(set) var groups: [GroupFilter] = []
     private(set) var selectedIds: Set<String> = []
+    private(set) var chapterStatusFilter: ChapterStatusFilter = .all
+
+    var isInLibrary: Bool { library.entry(for: mangaId) != nil }
 
     var selectedCount: Int { selectedIds.count }
 
@@ -282,6 +309,7 @@ final class BrowseModel {
         groupFilter = []
         error = ""
         selectedIds = []
+        chapterStatusFilter = .all
         if fromLibrary, let snapshot = detailCache.load(id) {
             applyDetail(id: id, title: snapshot.title, status: snapshot.status,
                         description: snapshot.description, coverURL: snapshot.coverURL,
@@ -316,6 +344,11 @@ final class BrowseModel {
         rebuildFilters()
         applyFilter()
         filterStore.save(mangaId, languages: languageFilter, groups: groupFilter)
+    }
+
+    func setChapterStatusFilter(_ value: ChapterStatusFilter) {
+        chapterStatusFilter = value
+        applyFilter()
     }
 
     func toggleChapter(_ id: String) {
@@ -356,6 +389,23 @@ final class BrowseModel {
         )
         cacheDetail()
         selectedIds.removeAll()
+        applyFilter()
+    }
+
+    func downloadChapters(ids: Set<String>) {
+        let queued = queuedChapterIds()
+        let jobs = allChapters
+            .filter { ids.contains($0.id) && ($0.externalURL ?? "").isEmpty && !queued.contains($0.id) }
+            .map { DownloadJob(id: UUID(), mangaTitle: mangaTitle, chapter: $0) }
+        guard !jobs.isEmpty else { return }
+        queue.enqueue(jobs)
+        library.record(
+            mangaId: mangaId,
+            title: mangaTitle,
+            coverURL: mangaCoverURL,
+            chapterIds: allChapters.map(\.id)
+        )
+        cacheDetail()
         applyFilter()
     }
 
@@ -437,6 +487,7 @@ final class BrowseModel {
         mangaDescription = description
         mangaCoverURL = coverURL
         allChapters = chapters
+        library.seedBaselineIfEmpty(mangaId: id, chapterIds: chapters.map(\.id))
         languageCodes = Set(chapters.compactMap { $0.language }).sorted()
         var seen = Set<String>()
         var pairs: [(id: String, name: String)] = []
@@ -479,9 +530,25 @@ final class BrowseModel {
     private func applyFilter() {
         let downloaded = downloadedNames()
         let queuedIds = queuedChapterIds()
-        chapters = allChapters.filter(matches).map { chapterRow($0, downloaded: downloaded, queuedIds: queuedIds) }
+        let newIds = newChapterIds(downloaded: downloaded)
+        chapters = allChapters.filter(matches)
+            .map { chapterRow($0, downloaded: downloaded, queuedIds: queuedIds, newIds: newIds) }
+            .filter { chapterStatusFilter.matches($0) }
         let valid = Set(chapters.map(\.id))
         selectedIds.formIntersection(valid)
+    }
+
+    // "New" reuses the library's `knownChapterIds` baseline; only titles in the
+    // library track new. A chapter clears once read or downloaded.
+    private func newChapterIds(downloaded: Set<String>) -> Set<String> {
+        guard let entry = library.entry(for: mangaId) else { return [] }
+        let known = Set(entry.knownChapterIds)
+        let read = Set(entry.readChapterIds)
+        return Set(allChapters
+            .filter { !known.contains($0.id)
+                && !read.contains($0.id)
+                && !isDownloaded($0, in: downloaded) }
+            .map(\.id))
     }
 
     // One directory read instead of two fileExists per chapter: a large chapter
@@ -517,7 +584,7 @@ final class BrowseModel {
         MangaCard(id: manga.id, title: manga.title, author: manga.author, status: manga.status ?? "", coverURL: cover(manga, size: size))
     }
 
-    private func chapterRow(_ chapter: Chapter, downloaded: Set<String>, queuedIds: Set<String>) -> ChapterRow {
+    private func chapterRow(_ chapter: Chapter, downloaded: Set<String>, queuedIds: Set<String>, newIds: Set<String>) -> ChapterRow {
         ChapterRow(
             id: chapter.id,
             label: label(chapter),
@@ -526,7 +593,8 @@ final class BrowseModel {
             pages: chapter.pages ?? 0,
             external: !(chapter.externalURL ?? "").isEmpty,
             downloaded: isDownloaded(chapter, in: downloaded),
-            queued: queuedIds.contains(chapter.id)
+            queued: queuedIds.contains(chapter.id),
+            isNew: newIds.contains(chapter.id)
         )
     }
 
