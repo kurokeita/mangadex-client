@@ -16,6 +16,7 @@ struct LibraryRow: Identifiable, Sendable {
 @Observable
 final class LibraryModel {
     private(set) var titles: [LibraryRow] = []
+    private(set) var memberIds: Set<String> = []
     private(set) var busy = false
     private(set) var error = ""
     var filter: LibraryFilter = .all { didSet { reload() } }
@@ -187,6 +188,7 @@ final class LibraryModel {
     }
 
     private func reload() {
+        memberIds = Set(entries.keys)
         let matched = entries.values.filter { LibraryProgress.matches($0, filter) }
         titles = LibraryProgress.sorted(matched, by: sort).map { entry in
             LibraryRow(

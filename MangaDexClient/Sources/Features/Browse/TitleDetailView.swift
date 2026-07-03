@@ -112,6 +112,20 @@ struct TitleDetailView: View {
                     .foregroundStyle(.secondary)
                     .frame(maxWidth: .infinity, alignment: .leading)
 
+                Button {
+                    if browse.isInLibrary {
+                        model.library.remove(browse.mangaId)
+                    } else {
+                        browse.addToLibrary()
+                    }
+                } label: {
+                    Label(browse.isInLibrary ? "Remove from library" : "Add to library",
+                          systemImage: browse.isInLibrary ? "minus.circle" : "plus.circle")
+                }
+                .buttonStyle(.bordered)
+                .tint(browse.isInLibrary ? .red : .accentColor)
+                .padding(.top, 4)
+
                 if let entry = model.library.entry(for: browse.mangaId),
                    let resume = getResumeChapter(entry: entry, chapters: browse.chapters) {
                     Button(action: {

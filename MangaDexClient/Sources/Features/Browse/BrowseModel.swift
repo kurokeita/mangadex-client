@@ -151,7 +151,7 @@ final class BrowseModel {
     private(set) var selectedIds: Set<String> = []
     private(set) var chapterStatusFilter: ChapterStatusFilter = .all
 
-    var isInLibrary: Bool { library.entry(for: mangaId) != nil }
+    var isInLibrary: Bool { library.memberIds.contains(mangaId) }
 
     var selectedCount: Int { selectedIds.count }
 
@@ -181,6 +181,13 @@ final class BrowseModel {
         self.filterStore = filterStore
         self.detailCache = detailCache
         observeQueue()
+    }
+
+    // Seed the entry with the currently loaded chapters as the "known" baseline so
+    // an explicit add does not immediately flag every existing chapter as NEW.
+    func addToLibrary() {
+        guard !mangaId.isEmpty else { return }
+        library.record(mangaId: mangaId, title: mangaTitle, coverURL: mangaCoverURL, chapterIds: allChapters.map(\.id))
     }
 
     // Rebuild `chapters` on queue status changes: SwiftUI's implicit tracking of
