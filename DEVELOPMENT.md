@@ -51,7 +51,7 @@ cd MangaDexClient
 
 Output lands in `MangaDexClient/dist/`. Builds are ad-hoc signed (unsigned for
 distribution); see [SIGNING.md](SIGNING.md) for the one-time Gatekeeper step
-and the Developer ID plan. CI (`.github/workflows/macos.yml`) builds and tests
+and the Developer ID plan. CI (`.github/workflows/release.yml`) builds and tests
 on every push/PR and attaches a DMG to the GitHub Release on a `v*` tag.
 
 ## Project layout

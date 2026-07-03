@@ -1,8 +1,8 @@
-name: macOS
+name: Release
 
 on:
   push:
-    branches: [main, feat/swift-native-rewrite]
+    branches: [main]
     tags: ["v*"]
   pull_request:
 
@@ -13,6 +13,8 @@ defaults:
 jobs:
   build-test:
     runs-on: macos-15
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@v4
 
@@ -38,9 +40,14 @@ jobs:
         if: startsWith(github.ref, 'refs/tags/v')
         run: ./scripts/build-dmg.sh
 
-      - name: Upload DMG
+      - name: Create Release
         if: startsWith(github.ref, 'refs/tags/v')
-        uses: actions/upload-artifact@v4
-        with:
-          name: MangaDexClient-dmg
-          path: MangaDexClient/dist/*.dmg
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          if ! gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release create "$TAG" --generate-notes --title "$TAG" --draft --repo "$GITHUB_REPOSITORY"
+          fi
+          gh release upload "$TAG" dist/*.dmg --repo "$GITHUB_REPOSITORY" --clobber
