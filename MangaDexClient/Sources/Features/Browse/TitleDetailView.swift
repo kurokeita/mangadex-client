@@ -245,6 +245,8 @@ struct TitleDetailView: View {
     private func volumeHeader(key: String, title: String, chapters: [ChapterRow], browse: BrowseModel) -> some View {
         let collapsed = collapsedVolumes.contains(key)
         let downloadableIds = Set(chapters.filter { !$0.external }.map(\.id))
+        let allDownloaded = downloadableIds.isEmpty
+            || chapters.allSatisfy { $0.external || $0.downloaded }
         return HStack {
             Button {
                 if collapsed { collapsedVolumes.remove(key) } else { collapsedVolumes.insert(key) }
@@ -260,18 +262,20 @@ struct TitleDetailView: View {
             }
             .buttonStyle(.plain)
 
-            Button {
-                browse.downloadChapters(ids: downloadableIds)
-                withAnimation { showToast = true }
-                DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
-                    withAnimation { showToast = false }
+            if !allDownloaded {
+                Button {
+                    browse.downloadChapters(ids: downloadableIds)
+                    withAnimation { showToast = true }
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
+                        withAnimation { showToast = false }
+                    }
+                } label: {
+                    Image(systemName: "arrow.down.circle")
                 }
-            } label: {
-                Image(systemName: "arrow.down.circle")
+                .buttonStyle(.plain)
+                .disabled(downloadableIds.isEmpty)
+                .help("Download volume")
             }
-            .buttonStyle(.plain)
-            .disabled(downloadableIds.isEmpty)
-            .help("Download volume")
         }
         .textCase(nil)
         .listRowInsets(EdgeInsets(top: 8, leading: 16, bottom: 4, trailing: 16))
