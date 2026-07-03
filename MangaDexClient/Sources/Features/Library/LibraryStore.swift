@@ -69,7 +69,7 @@ struct LegacyJSONLibraryStore {
             create: true
         )) ?? fileManager.homeDirectoryForCurrentUser
         return base
-            .appendingPathComponent("com.mangadexdownloader.app", isDirectory: true)
+            .appendingPathComponent("com.mangadexclient.app", isDirectory: true)
             .appendingPathComponent("library.json")
     }
 }

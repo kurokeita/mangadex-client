@@ -21,7 +21,7 @@ final class MangaDexClient: Sendable {
     static let apiBase = URL(string: "https://api.mangadex.org")!
     static let uploadsBase = "https://uploads.mangadex.org"
     static let defaultUserAgent =
-        "MangaDexDownloader/0.1.0 (+https://github.com/kurokeita/mangadex-downloader)"
+        "MangaDexClient/0.1.0 (+https://github.com/kurokeita/mangadex-downloader)"
     static let defaultRate = 3.0
     static let atHomeRatePerMinute = 40.0
     static let maxFeedLimit = 500

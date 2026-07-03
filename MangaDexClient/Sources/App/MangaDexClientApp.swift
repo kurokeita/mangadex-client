@@ -2,7 +2,7 @@ import SwiftUI
 import SwiftData
 
 @main
-struct MangaDexDownloaderApp: App {
+struct MangaDexClientApp: App {
     @State private var model = AppModel()
 
     init() {

@@ -1,7 +1,7 @@
 import Foundation
 import SwiftData
 import Testing
-@testable import MangaDexDownloader
+@testable import MangaDexClient
 
 @Suite("Naming")
 struct NamingTests {

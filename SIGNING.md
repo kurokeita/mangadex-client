@@ -22,7 +22,7 @@ Either:
 or, if that dialog does not appear, remove the quarantine attribute:
 
 ```bash
-xattr -dr com.apple.quarantine "MangaDexDownloader.app"
+xattr -dr com.apple.quarantine "MangaDexClient.app"
 ```
 
 Then open it normally.
@@ -35,10 +35,10 @@ build.
 
 ```bash
 codesign --deep --force --options runtime \
-  --sign "Developer ID Application: <NAME> (<TEAMID>)" "dist/MangaDexDownloader.app"
-xcrun notarytool submit "MangaDexDownloader-<VERSION>.dmg" \
+  --sign "Developer ID Application: <NAME> (<TEAMID>)" "dist/MangaDexClient.app"
+xcrun notarytool submit "MangaDexClient-<VERSION>.dmg" \
   --apple-id "<APPLE_ID>" --team-id "<TEAMID>" --password "<APP_SPECIFIC_PASSWORD>" --wait
-xcrun stapler staple "dist/MangaDexDownloader-<VERSION>.dmg"
+xcrun stapler staple "dist/MangaDexClient-<VERSION>.dmg"
 ```
 
 Requires an Apple Developer ID Application certificate and an app-specific

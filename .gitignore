@@ -2,7 +2,7 @@
 build/
 dist/
 DerivedData/
-MangaDexDownloader/*.xcodeproj
+MangaDexClient/*.xcodeproj
 **/xcuserdata/
 node_modules/
 .agents/PRPs/

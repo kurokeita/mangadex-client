@@ -1,4 +1,4 @@
-# MangaDex Downloader
+# MangaDex Client
 
 A native macOS app to search MangaDex, filter chapters by language and
 scanlation group, and batch-download them as CBZ archives or image folders.
@@ -26,18 +26,18 @@ titles and re-scans the feed for newly released chapters.
 ## Build and run
 
 ```bash
-cd MangaDexDownloader
+cd MangaDexClient
 xcodegen generate
-open MangaDexDownloader.xcodeproj   # then run from Xcode
+open MangaDexClient.xcodeproj   # then run from Xcode
 ```
 
 Or build and launch from the command line:
 
 ```bash
-cd MangaDexDownloader
+cd MangaDexClient
 xcodegen generate
-xcodebuild -project MangaDexDownloader.xcodeproj -scheme MangaDexDownloader build
-open "$(xcodebuild -project MangaDexDownloader.xcodeproj -scheme MangaDexDownloader -showBuildSettings | awk -F' = ' '/ BUILT_PRODUCTS_DIR/{print $2}')/MangaDexDownloader.app"
+xcodebuild -project MangaDexClient.xcodeproj -scheme MangaDexClient build
+open "$(xcodebuild -project MangaDexClient.xcodeproj -scheme MangaDexClient -showBuildSettings | awk -F' = ' '/ BUILT_PRODUCTS_DIR/{print $2}')/MangaDexClient.app"
 ```
 
 The generated `.xcodeproj` is not committed; `project.yml` is the source of
@@ -46,18 +46,18 @@ truth. Re-run `xcodegen generate` after adding or removing files.
 ## Test
 
 ```bash
-cd MangaDexDownloader
-xcodebuild -project MangaDexDownloader.xcodeproj -scheme MangaDexDownloader -destination 'platform=macOS' test
+cd MangaDexClient
+xcodebuild -project MangaDexClient.xcodeproj -scheme MangaDexClient -destination 'platform=macOS' test
 ```
 
 ## Package a DMG
 
 ```bash
-cd MangaDexDownloader
+cd MangaDexClient
 ./scripts/build-dmg.sh
 ```
 
-Output lands in `MangaDexDownloader/dist/`. Builds are ad-hoc signed
+Output lands in `MangaDexClient/dist/`. Builds are ad-hoc signed
 (unsigned for distribution); see [SIGNING.md](SIGNING.md) for the one-time
 Gatekeeper step and the Developer ID plan. CI
 (`.github/workflows/macos.yml`) builds and tests on every push/PR and attaches
@@ -66,7 +66,7 @@ a DMG to the GitHub Release on a `v*` tag.
 ## Project layout
 
 ```
-MangaDexDownloader/
+MangaDexClient/
   project.yml            XcodeGen spec (source of truth)
   Info.plist             bundle metadata
   Sources/

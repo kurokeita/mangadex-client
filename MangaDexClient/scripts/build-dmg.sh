@@ -1,14 +1,14 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Builds a Release MangaDexDownloader.app (ad-hoc signed) and packages it as a DMG.
+# Builds a Release MangaDexClient.app (ad-hoc signed) and packages it as a DMG.
 # Requires: Xcode 26+, xcodegen.
 
 cd "$(dirname "$0")/.."
 
 BUILD_DIR="build"
 DIST_DIR="dist"
-APP_NAME="MangaDexDownloader"
+APP_NAME="MangaDexClient"
 
 echo "==> Generating project"
 xcodegen generate
@@ -28,7 +28,7 @@ if [[ ! -d "${APP_PATH}" ]]; then
 fi
 
 VERSION="$(/usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' "${APP_PATH}/Contents/Info.plist" 2>/dev/null || echo 0.0.0)"
-DMG_NAME="MangaDexDownloader-${VERSION}.dmg"
+DMG_NAME="MangaDexClient-${VERSION}.dmg"
 
 echo "==> Staging DMG"
 rm -rf "${DIST_DIR}"
@@ -39,7 +39,7 @@ ln -s /Applications "${STAGE}/Applications"
 
 echo "==> Creating ${DMG_NAME}"
 hdiutil create \
-  -volname "MangaDex Downloader" \
+  -volname "MangaDex Client" \
   -srcfolder "${STAGE}" \
   -ov -format UDZO \
   "${DIST_DIR}/${DMG_NAME}"

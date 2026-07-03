@@ -3,9 +3,9 @@
 <plist version="1.0">
 <dict>
 	<key>CFBundleName</key>
-	<string>MangaDex Downloader</string>
+	<string>MangaDex Client</string>
 	<key>CFBundleDisplayName</key>
-	<string>MangaDex Downloader</string>
+	<string>MangaDex Client</string>
 	<key>CFBundleExecutable</key>
 	<string>$(EXECUTABLE_NAME)</string>
 	<key>CFBundleIdentifier</key>

@@ -8,14 +8,14 @@ symlinked copies.
 
 ## Project
 
-MangaDex Downloader — a native macOS app (Swift + SwiftUI) in
-`MangaDexDownloader/`, targeting the macOS 26 SDK with a macOS 14 floor.
+MangaDex Client — a native macOS app (Swift + SwiftUI) in
+`MangaDexClient/`, targeting the macOS 26 SDK with a macOS 14 floor.
 
 ## Workflows
 
-1. Generate the Xcode project: `cd MangaDexDownloader && xcodegen generate`
-2. Build and test: `xcodebuild -project MangaDexDownloader/MangaDexDownloader.xcodeproj -scheme MangaDexDownloader -destination 'platform=macOS' test`
-3. Package a DMG: `MangaDexDownloader/scripts/build-dmg.sh`
+1. Generate the Xcode project: `cd MangaDexClient && xcodegen generate`
+2. Build and test: `xcodebuild -project MangaDexClient/MangaDexClient.xcodeproj -scheme MangaDexClient -destination 'platform=macOS' test`
+3. Package a DMG: `MangaDexClient/scripts/build-dmg.sh`
 
 ## Guidelines & specs
 
