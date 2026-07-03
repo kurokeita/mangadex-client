@@ -37,6 +37,19 @@ assets. Editing and publishing the bot-created draft preserves
    ambiguous, ask the user: patch (`v1.0.1`) for a single small fix, minor
    (`v1.1.0`) for features or a batch of changes, major (`v2.0.0`) for
    breaking changes. Do not guess silently.
+5. **Verify the app version matches the target tag BEFORE tagging.** The DMG
+   filename derives from `MARKETING_VERSION` in `MangaDexClient/project.yml`
+   (via `CFBundleShortVersionString`), which is decoupled from the git tag.
+   Read it and compare to the target `X.Y.Z`:
+
+   ```bash
+   grep MARKETING_VERSION MangaDexClient/project.yml
+   ```
+
+   If it does not match the target tag, STOP and inform the user — do not
+   tag yet. Once they confirm, bump `MARKETING_VERSION` in `project.yml` to
+   `X.Y.Z` and land it on `main` (via the normal gated-commit flow) so the
+   tag points at a commit whose DMG carries the matching version.
 
 ### 2. Create and push the tag
 
