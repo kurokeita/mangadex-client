@@ -32,6 +32,12 @@ enum Naming {
     }
 
     static func chapterBasename(_ chapter: Chapter) -> String {
+        if let title = chapter.title, !title.trimmingCharacters(in: .whitespaces).isEmpty {
+            if let number = chapter.chapter, !number.isEmpty {
+                return sanitize("Chapter \(number) - \(title)")
+            }
+            return sanitize(title)
+        }
         var parts: [String] = []
         if let volume = chapter.volume, !volume.isEmpty {
             parts.append("Vol.\(volume)")
