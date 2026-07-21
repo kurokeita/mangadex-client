@@ -3,7 +3,7 @@ import Observation
 
 struct DownloadTaskVM: Identifiable, Sendable {
     let id: UUID
-    let chapterId: String
+    let chapterIds: [String]
     let title: String
     var status: TaskStatus
     var pagesDone: Int
@@ -37,16 +37,20 @@ final class DownloadQueue {
         self.settings = settings
     }
 
+    var mergeVolumeCbz: Bool { settings.volumeCbz }
+
     func enqueue(_ newJobs: [DownloadJob]) {
         guard !newJobs.isEmpty else { return }
         for job in newJobs {
             jobs[job.id] = job
             taskIndex[job.id] = tasks.count
+            let label = job.mergedVolume.map { "Vol.\($0)" }
+                ?? Naming.chapterBasename(job.chapter)
             tasks.append(
                 DownloadTaskVM(
                     id: job.id,
-                    chapterId: job.chapter.id,
-                    title: "\(job.mangaTitle) — \(Naming.chapterBasename(job.chapter))",
+                    chapterIds: job.chapters.map(\.id),
+                    title: "\(job.mangaTitle) — \(label)",
                     status: .pending,
                     pagesDone: 0,
                     pagesTotal: 0,

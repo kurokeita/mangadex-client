@@ -34,6 +34,12 @@ struct Chapter: Identifiable, Hashable, Sendable, Codable {
     let publishedAt: String?
 }
 
+struct VolumeCover: Sendable {
+    let volume: String
+    let fileName: String
+    let locale: String
+}
+
 struct AtHomeServer: Sendable {
     let baseURL: String
     let hash: String

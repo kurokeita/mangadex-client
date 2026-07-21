@@ -208,7 +208,7 @@ final class BrowseModel {
     private func refreshFromQueue() {
         // Match the marker's `.last`-wins lookup: keep the newest task per chapter.
         let signature = Dictionary(
-            queue.tasks.map { ($0.chapterId, $0.status) },
+            queue.tasks.flatMap { task in task.chapterIds.map { ($0, task.status) } },
             uniquingKeysWith: { _, newest in newest }
         )
         // `queue.tasks` fires on every per-page progress tick; only rebuild when a
@@ -379,9 +379,8 @@ final class BrowseModel {
 
     func downloadSelected() {
         let queued = queuedChapterIds()
-        let jobs = allChapters
-            .filter { selectedIds.contains($0.id) && ($0.externalURL ?? "").isEmpty && !queued.contains($0.id) }
-            .map { DownloadJob(id: UUID(), mangaTitle: mangaTitle, chapter: $0) }
+        let jobs = makeJobs(allChapters
+            .filter { selectedIds.contains($0.id) && ($0.externalURL ?? "").isEmpty && !queued.contains($0.id) })
         guard !jobs.isEmpty else {
             selectedIds.removeAll()
             applyFilter()
@@ -401,9 +400,8 @@ final class BrowseModel {
 
     func downloadChapters(ids: Set<String>) {
         let queued = queuedChapterIds()
-        let jobs = allChapters
-            .filter { ids.contains($0.id) && ($0.externalURL ?? "").isEmpty && !queued.contains($0.id) }
-            .map { DownloadJob(id: UUID(), mangaTitle: mangaTitle, chapter: $0) }
+        let jobs = makeJobs(allChapters
+            .filter { ids.contains($0.id) && ($0.externalURL ?? "").isEmpty && !queued.contains($0.id) })
         guard !jobs.isEmpty else { return }
         queue.enqueue(jobs)
         library.record(
@@ -414,6 +412,10 @@ final class BrowseModel {
         )
         cacheDetail()
         applyFilter()
+    }
+
+    private func makeJobs(_ chapters: [Chapter]) -> [DownloadJob] {
+        DownloadJob.group(mangaID: mangaId, mangaTitle: mangaTitle, chapters: chapters, mergeVolume: settings.volumeCbz)
     }
 
     private func runSearch(query: String, offset: Int, append: Bool) async {
@@ -569,12 +571,16 @@ final class BrowseModel {
     private func queuedChapterIds() -> Set<String> {
         Set(queue.tasks
             .filter { $0.status != .done && $0.status != .failed && $0.status != .cancelled && $0.status != .skipped }
-            .map(\.chapterId))
+            .flatMap(\.chapterIds))
     }
 
     private func isDownloaded(_ chapter: Chapter, in names: Set<String>) -> Bool {
         let base = Naming.chapterBasename(chapter)
-        return names.contains("\(base).cbz") || names.contains(base)
+        if names.contains("\(base).cbz") || names.contains(base) { return true }
+        if settings.volumeCbz, let volume = chapter.volume, !volume.isEmpty {
+            return names.contains("\(Naming.volumeBasename(mangaTitle: mangaTitle, volume: volume)).cbz")
+        }
+        return false
     }
 
     private func rebuildFilters() {
@@ -627,9 +633,13 @@ final class BrowseModel {
             let base = Naming.chapterBasename(chapter)
             let cbzURL = root.appendingPathComponent("\(base).cbz")
             let folderURL = root.appendingPathComponent(base)
-            
+
             try? fm.removeItem(at: cbzURL)
             try? fm.removeItem(at: folderURL)
+
+            if settings.volumeCbz, let volume = chapter.volume, !volume.isEmpty {
+                try? fm.removeItem(at: root.appendingPathComponent("\(Naming.volumeBasename(mangaTitle: mangaTitle, volume: volume)).cbz"))
+            }
         }
     }
 

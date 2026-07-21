@@ -141,9 +141,12 @@ final class LibraryModel {
     func queueNew(_ mangaId: String) {
         guard let chapters = newChapters[mangaId], !chapters.isEmpty else { return }
         guard var entry = entries[mangaId] else { return }
-        let jobs = chapters
-            .filter { ($0.externalURL ?? "").isEmpty }
-            .map { DownloadJob(id: UUID(), mangaTitle: entry.title, chapter: $0) }
+        let jobs = DownloadJob.group(
+            mangaID: entry.mangaId,
+            mangaTitle: entry.title,
+            chapters: chapters.filter { ($0.externalURL ?? "").isEmpty },
+            mergeVolume: queue.mergeVolumeCbz
+        )
         if !jobs.isEmpty { queue.enqueue(jobs) }
         var known = Set(entry.knownChapterIds)
         known.formUnion(chapters.map(\.id))

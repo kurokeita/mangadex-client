@@ -219,6 +219,34 @@ final class MangaDexClient: Sendable {
         try await getAtHomeServer(chapterID, priority: priority).pageURLs(dataSaver: dataSaver)
     }
 
+    func getCovers(_ mangaID: String) async throws -> [VolumeCover] {
+        var result: [VolumeCover] = []
+        var offset = 0
+        while true {
+            let query = [
+                URLQueryItem(name: "manga[]", value: mangaID),
+                URLQueryItem(name: "limit", value: "100"),
+                URLQueryItem(name: "offset", value: String(offset)),
+                URLQueryItem(name: "order[volume]", value: "asc"),
+            ]
+            let payload = try await requestJSON(path: "/cover", query: query)
+            let entities = dataArray(payload)
+            for entity in entities {
+                let attrs = entity["attributes"] as? [String: Any] ?? [:]
+                guard let fileName = attrs["fileName"] as? String else { continue }
+                result.append(VolumeCover(
+                    volume: attrs["volume"] as? String ?? "",
+                    fileName: fileName,
+                    locale: attrs["locale"] as? String ?? ""
+                ))
+            }
+            let total = payload["total"] as? Int ?? 0
+            offset += 100
+            if entities.isEmpty || offset >= total { break }
+        }
+        return result
+    }
+
     nonisolated func coverURL(mangaID: String, fileName: String, size: Int? = nil) -> String {
         let base = "\(Self.uploadsBase)/covers/\(mangaID)/\(fileName)"
         if let size, size == 256 || size == 512 {
