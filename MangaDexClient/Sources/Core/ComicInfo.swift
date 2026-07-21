@@ -11,6 +11,32 @@ enum ComicInfo {
             ("PageCount", String(pageCount)),
             ("Translator", chapter.groupNames.joined(separator: ", ")),
         ]
+        return serialize(fields)
+    }
+
+    static func buildVolume(mangaTitle: String, volume: String, chapters: [Chapter], pageCount: Int) -> Data {
+        let numbers = chapters.compactMap(\.chapter).filter { !$0.isEmpty }
+        let number: String
+        if let first = numbers.first, let last = numbers.last {
+            number = first == last ? first : "\(first)-\(last)"
+        } else {
+            number = ""
+        }
+        let groups = chapters.flatMap(\.groupNames)
+        var seenGroups: Set<String> = []
+        let translators = groups.filter { seenGroups.insert($0).inserted }
+        let fields: [(String, String)] = [
+            ("Series", mangaTitle),
+            ("Volume", volume),
+            ("Number", number),
+            ("LanguageISO", chapters.first?.language ?? ""),
+            ("PageCount", String(pageCount)),
+            ("Translator", translators.joined(separator: ", ")),
+        ]
+        return serialize(fields)
+    }
+
+    private static func serialize(_ fields: [(String, String)]) -> Data {
         var xml = "<?xml version='1.0' encoding='utf-8'?>\n<ComicInfo>"
         for (tag, text) in fields {
             xml += "<\(tag)>\(escape(text))</\(tag)>"

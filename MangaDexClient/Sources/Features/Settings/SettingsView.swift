@@ -43,6 +43,10 @@ struct SettingsView: View {
                     SettingRow("Image folder") {
                         Toggle("", isOn: $settings.outputFolder).labelsHidden()
                     }
+                    Divider()
+                    SettingRow("Bundle volume into single CBZ") {
+                        Toggle("", isOn: $settings.volumeCbz).labelsHidden()
+                    }
                 }
 
                 SettingsIsland(title: "Reader") {

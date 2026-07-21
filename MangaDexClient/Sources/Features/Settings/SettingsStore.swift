@@ -12,6 +12,7 @@ final class SettingsStore {
         static let overwritePolicy = OverwritePolicy.skip
         static let outputCbz = false
         static let outputFolder = true
+        static let volumeCbz = false
         static let showNSFW = false
         static let contentLanguages: [String] = []
         static var destination: String { SettingsStore.defaultDestination() }
@@ -27,6 +28,7 @@ final class SettingsStore {
         static let overwrite = "overwritePolicy"
         static let cbz = "outputCbz"
         static let folder = "outputFolder"
+        static let volumeCbz = "volumeCbz"
         static let showNSFW = "showNSFW"
         static let contentLanguages = "contentLanguages"
         static let readerPageMode = "readerPageMode"
@@ -74,6 +76,10 @@ final class SettingsStore {
         }
     }
 
+    var volumeCbz: Bool {
+        didSet { defaults.set(volumeCbz, forKey: Keys.volumeCbz) }
+    }
+
     var showNSFW: Bool {
         didSet { defaults.set(showNSFW, forKey: Keys.showNSFW) }
     }
@@ -112,7 +118,8 @@ final class SettingsStore {
         }
         outputCbz = initialCbz
         outputFolder = initialFolder
-        
+        volumeCbz = defaults.object(forKey: Keys.volumeCbz) as? Bool ?? Defaults.volumeCbz
+
         showNSFW = defaults.object(forKey: Keys.showNSFW) as? Bool ?? Defaults.showNSFW
         contentLanguages = defaults.stringArray(forKey: Keys.contentLanguages) ?? Defaults.contentLanguages
         
@@ -132,6 +139,7 @@ final class SettingsStore {
         overwritePolicy = Defaults.overwritePolicy
         outputCbz = Defaults.outputCbz
         outputFolder = Defaults.outputFolder
+        volumeCbz = Defaults.volumeCbz
         showNSFW = Defaults.showNSFW
         contentLanguages = Defaults.contentLanguages
         readerPageMode = Defaults.readerPageMode
@@ -147,7 +155,8 @@ final class SettingsStore {
             destination: destination,
             overwrite: overwritePolicy,
             cbz: outputCbz,
-            folder: outputFolder
+            folder: outputFolder,
+            volumeCbz: volumeCbz
         )
     }
 

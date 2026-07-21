@@ -46,6 +46,8 @@ struct ReaderView: View {
             .focused($canvasFocused)
             .focusEffectDisabled()
             .onAppear { canvasFocused = true }
+            .onChange(of: reader.chapterIndex) { canvasFocused = true }
+            .onChange(of: reader.loadingPages) { _, loading in if !loading { canvasFocused = true } }
             .onKeyPress(.escape) { reader.close(); return .handled }
             .onKeyPress(.leftArrow) { reader.step(forward: reader.isRTL); return .handled }
             .onKeyPress(.rightArrow) { reader.step(forward: !reader.isRTL); return .handled }
