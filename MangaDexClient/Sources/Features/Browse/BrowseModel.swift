@@ -415,7 +415,13 @@ final class BrowseModel {
     }
 
     private func makeJobs(_ chapters: [Chapter]) -> [DownloadJob] {
-        DownloadJob.group(mangaID: mangaId, mangaTitle: mangaTitle, chapters: chapters, mergeVolume: settings.volumeCbz)
+        DownloadJob.group(
+            mangaID: mangaId,
+            mangaTitle: mangaTitle,
+            chapters: chapters,
+            mergeVolume: settings.volumeCbz,
+            volumeWidth: Naming.volumeNumberWidth(allChapters.compactMap(\.volume))
+        )
     }
 
     private func runSearch(query: String, offset: Int, append: Bool) async {
@@ -578,7 +584,8 @@ final class BrowseModel {
         let base = Naming.chapterBasename(chapter)
         if names.contains("\(base).cbz") || names.contains(base) { return true }
         if settings.volumeCbz, let volume = chapter.volume, !volume.isEmpty {
-            return names.contains("\(Naming.volumeBasename(mangaTitle: mangaTitle, volume: volume)).cbz")
+            let width = Naming.volumeNumberWidth(allChapters.compactMap(\.volume))
+            return names.contains("\(Naming.volumeBasename(mangaTitle: mangaTitle, volume: volume, padWidth: width)).cbz")
         }
         return false
     }
@@ -638,7 +645,8 @@ final class BrowseModel {
             try? fm.removeItem(at: folderURL)
 
             if settings.volumeCbz, let volume = chapter.volume, !volume.isEmpty {
-                try? fm.removeItem(at: root.appendingPathComponent("\(Naming.volumeBasename(mangaTitle: mangaTitle, volume: volume)).cbz"))
+                let width = Naming.volumeNumberWidth(allChapters.compactMap(\.volume))
+                try? fm.removeItem(at: root.appendingPathComponent("\(Naming.volumeBasename(mangaTitle: mangaTitle, volume: volume, padWidth: width)).cbz"))
             }
         }
     }

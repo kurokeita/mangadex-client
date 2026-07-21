@@ -44,7 +44,7 @@ final class DownloadQueue {
         for job in newJobs {
             jobs[job.id] = job
             taskIndex[job.id] = tasks.count
-            let label = job.mergedVolume.map { "Vol.\($0)" }
+            let label = job.mergedVolume.map { Naming.volumeLabel($0, padWidth: job.volumePadWidth) }
                 ?? Naming.chapterBasename(job.chapter)
             tasks.append(
                 DownloadTaskVM(

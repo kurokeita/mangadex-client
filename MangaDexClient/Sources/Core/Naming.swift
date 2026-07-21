@@ -62,9 +62,17 @@ enum Naming {
         return "\(number).\(ext)"
     }
 
-    static func volumeBasename(mangaTitle: String, volume: String) -> String {
-        let vol = volume.isEmpty ? "Volume" : "Vol.\(volume)"
-        return sanitize("\(mangaTitle) - \(vol)")
+    static func volumeLabel(_ volume: String, padWidth: Int) -> String {
+        volume.isEmpty ? "Volume" : "Vol.\(padChapterNumber(volume, width: padWidth))"
+    }
+
+    static func volumeBasename(mangaTitle: String, volume: String, padWidth: Int) -> String {
+        sanitize("\(mangaTitle) - \(volumeLabel(volume, padWidth: padWidth))")
+    }
+
+    static func volumeNumberWidth(_ volumes: [String]) -> Int {
+        let widths = volumes.filter { !$0.isEmpty }.map(intDigits)
+        return max(widths.max() ?? 1, 1)
     }
 
     // Pad width sized to the largest integer part so `Chapter 02` sorts before

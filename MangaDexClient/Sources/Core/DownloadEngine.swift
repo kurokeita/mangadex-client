@@ -25,6 +25,7 @@ struct DownloadJob: Sendable, Identifiable {
     let mangaTitle: String
     let chapters: [Chapter]
     let mergedVolume: String?
+    let volumePadWidth: Int
 
     var chapter: Chapter { chapters[0] }
 
@@ -34,17 +35,19 @@ struct DownloadJob: Sendable, Identifiable {
         self.mangaTitle = mangaTitle
         self.chapters = [chapter]
         self.mergedVolume = nil
+        self.volumePadWidth = 1
     }
 
-    init(id: UUID, mangaID: String, mangaTitle: String, volume: String, chapters: [Chapter]) {
+    init(id: UUID, mangaID: String, mangaTitle: String, volume: String, chapters: [Chapter], volumePadWidth: Int) {
         self.id = id
         self.mangaID = mangaID
         self.mangaTitle = mangaTitle
         self.chapters = chapters
         self.mergedVolume = volume
+        self.volumePadWidth = volumePadWidth
     }
 
-    static func group(mangaID: String, mangaTitle: String, chapters: [Chapter], mergeVolume: Bool) -> [DownloadJob] {
+    static func group(mangaID: String, mangaTitle: String, chapters: [Chapter], mergeVolume: Bool, volumeWidth: Int) -> [DownloadJob] {
         guard mergeVolume else {
             return chapters.map { DownloadJob(id: UUID(), mangaID: mangaID, mangaTitle: mangaTitle, chapter: $0) }
         }
@@ -62,7 +65,14 @@ struct DownloadJob: Sendable, Identifiable {
         }
         for volume in order {
             let sorted = (byVolume[volume] ?? []).sorted { sortKey($0) < sortKey($1) }
-            jobs.append(DownloadJob(id: UUID(), mangaID: mangaID, mangaTitle: mangaTitle, volume: volume, chapters: sorted))
+            jobs.append(DownloadJob(
+                id: UUID(),
+                mangaID: mangaID,
+                mangaTitle: mangaTitle,
+                volume: volume,
+                chapters: sorted,
+                volumePadWidth: volumeWidth
+            ))
         }
         return jobs
     }
@@ -245,7 +255,7 @@ struct DownloadEngine: Sendable {
 
             let root = URL(fileURLWithPath: options.destination)
                 .appendingPathComponent(Naming.seriesDirname(job.mangaTitle))
-            let base = Naming.volumeBasename(mangaTitle: job.mangaTitle, volume: volume)
+            let base = Naming.volumeBasename(mangaTitle: job.mangaTitle, volume: volume, padWidth: job.volumePadWidth)
             guard let cbzTarget = OutputWriter.resolveTarget(
                 root.appendingPathComponent("\(base).cbz"),
                 policy: options.overwrite
@@ -260,14 +270,19 @@ struct DownloadEngine: Sendable {
             if let cover = await volumeCover(mangaID: job.mangaID, volume: volume, language: chapters.first?.language) {
                 pages.append(cover)
             }
+
+            var toDownload: [(subdir: String, urls: [String])] = []
             for chapter in chapters {
                 await pauseGate.wait()
                 if Task.isCancelled { return }
-                let server = try await client.getAtHomeServer(chapter.id)
-                let urls = server.pageURLs()
-                state.pagesTotal += urls.count
-                progress(state)
-                let subdir = Naming.volumeChapterSubdir(chapter, padWidth: padWidth)
+                let urls = try await client.getAtHomeServer(chapter.id).pageURLs()
+                toDownload.append((Naming.volumeChapterSubdir(chapter, padWidth: padWidth), urls))
+            }
+            state.pagesDone = pages.count
+            state.pagesTotal = pages.count + toDownload.reduce(0) { $0 + $1.urls.count }
+            progress(state)
+
+            for (subdir, urls) in toDownload {
                 for (offset, url) in urls.enumerated() {
                     await pauseGate.wait()
                     if Task.isCancelled { return }

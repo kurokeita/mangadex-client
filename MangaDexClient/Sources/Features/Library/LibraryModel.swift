@@ -145,7 +145,8 @@ final class LibraryModel {
             mangaID: entry.mangaId,
             mangaTitle: entry.title,
             chapters: chapters.filter { ($0.externalURL ?? "").isEmpty },
-            mergeVolume: queue.mergeVolumeCbz
+            mergeVolume: queue.mergeVolumeCbz,
+            volumeWidth: Naming.volumeNumberWidth(chapters.compactMap(\.volume))
         )
         if !jobs.isEmpty { queue.enqueue(jobs) }
         var known = Set(entry.knownChapterIds)
